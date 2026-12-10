@@ -1,0 +1,184 @@
+// Built-in defaults: brushes, swatches, UI layouts, tablet settings.
+// Brush preset shape is the serialisable config consumed by BrushEngine.
+
+export const DEFAULT_BRUSHES = [
+  {
+    id: 'pencil', name: 'Pencil', icon: 'pencil', builtin: true,
+    tip: 'round', size: 6, opacity: 0.85, spacing: 0.12, hardness: 0.55,
+    pressureSize: 1.0, pressureOpacity: 0.6, smoothing: 0.25,
+    tiltElongation: 2.2, azimuthRotate: true,
+    grain: 'paper', grainDepth: 0.5, grainScale: 1.0,
+    jitterH: 0, jitterS: 0.04, jitterV: 0.08, bristles: 0, velocityFan: 0,
+    blendMode: 'normal',
+  },
+  {
+    id: 'ink', name: 'Ink Pen', icon: 'ink-pen', builtin: true,
+    tip: 'round', size: 4, opacity: 1.0, spacing: 0.1, hardness: 0.95,
+    pressureSize: 1.0, pressureOpacity: 0.15, smoothing: 0.45,
+    tiltElongation: 0, azimuthRotate: false,
+    grain: 'none', grainDepth: 0, grainScale: 1.0,
+    jitterH: 0, jitterS: 0, jitterV: 0, bristles: 0, velocityFan: 0,
+    blendMode: 'normal',
+  },
+  {
+    id: 'chisel', name: 'Chisel Marker', icon: 'chisel-brush', builtin: true,
+    tip: 'chisel', size: 18, opacity: 0.92, spacing: 0.09, hardness: 0.9,
+    pressureSize: 0.25, pressureOpacity: 0.3, smoothing: 0.3,
+    tiltElongation: 1.6, azimuthRotate: true,
+    grain: 'none', grainDepth: 0, grainScale: 1.0,
+    jitterH: 0, jitterS: 0, jitterV: 0, bristles: 0, velocityFan: 0,
+    blendMode: 'normal',
+  },
+  {
+    id: 'block-oil', name: 'Blocky Oil', icon: 'brush-broad', builtin: true,
+    tip: 'block', size: 34, opacity: 0.95, spacing: 0.08, hardness: 0.85,
+    pressureSize: 0.9, pressureOpacity: 0.4, smoothing: 0.2,
+    tiltElongation: 1.4, azimuthRotate: true,
+    grain: 'impasto', grainDepth: 0.65, grainScale: 1.6,
+    jitterH: 0.015, jitterS: 0.08, jitterV: 0.1, bristles: 0, velocityFan: 0.6,
+    blendMode: 'normal',
+  },
+  {
+    id: 'rake', name: 'Fan Rake', icon: 'rake-brush', builtin: true,
+    tip: 'round', size: 10, opacity: 0.8, spacing: 0.14, hardness: 0.6,
+    pressureSize: 0.8, pressureOpacity: 0.5, smoothing: 0.2,
+    tiltElongation: 0.8, azimuthRotate: true,
+    grain: 'paper', grainDepth: 0.35, grainScale: 1.0,
+    jitterH: 0.01, jitterS: 0.05, jitterV: 0.12, bristles: 4, velocityFan: 1.0,
+    blendMode: 'normal',
+  },
+  {
+    id: 'airbrush', name: 'Airbrush', icon: 'airbrush', builtin: true,
+    tip: 'soft', size: 46, opacity: 0.35, spacing: 0.06, hardness: 0.0,
+    pressureSize: 0.5, pressureOpacity: 0.85, smoothing: 0.35,
+    tiltElongation: 0, azimuthRotate: false,
+    grain: 'noise', grainDepth: 0.25, grainScale: 0.8,
+    jitterH: 0, jitterS: 0, jitterV: 0.03, bristles: 0, velocityFan: 0,
+    blendMode: 'normal',
+  },
+  {
+    id: 'chalk', name: 'Chalk', icon: 'brush', builtin: true,
+    tip: 'round', size: 22, opacity: 0.7, spacing: 0.1, hardness: 0.5,
+    pressureSize: 0.9, pressureOpacity: 0.5, smoothing: 0.3,
+    tiltElongation: 1.8, azimuthRotate: true,
+    grain: 'canvas', grainDepth: 0.85, grainScale: 1.2,
+    jitterH: 0.008, jitterS: 0.06, jitterV: 0.14, bristles: 0, velocityFan: 0.3,
+    blendMode: 'normal',
+  },
+  {
+    id: 'eraser-soft', name: 'Eraser', icon: 'eraser', builtin: true,
+    tip: 'soft', size: 30, opacity: 1.0, spacing: 0.08, hardness: 0.35,
+    pressureSize: 0.6, pressureOpacity: 0.4, smoothing: 0.3,
+    tiltElongation: 0, azimuthRotate: false,
+    grain: 'none', grainDepth: 0, grainScale: 1.0,
+    jitterH: 0, jitterS: 0, jitterV: 0, bristles: 0, velocityFan: 0,
+    blendMode: 'erase',
+  },
+];
+
+export const DEFAULT_SWATCHES = [
+  '#101418', '#ffffff', '#e63946', '#f4a261', '#e9c46a', '#2a9d8f',
+  '#457b9d', '#8338ec', '#ff70a6', '#70d6ff', '#8d99ae', '#6b4f2a',
+];
+
+export const DEFAULT_COLOR = '#e63946';
+
+export const PINNED_DEFAULT = ['block-oil', 'pencil', 'chisel', 'ink', 'chalk', 'airbrush', 'rake', 'eraser-soft'];
+
+export const LAYOUT_PRESETS = [
+  {
+    id: 'phone-thumb', name: 'Phone Thumb Mode', builtin: true,
+    dockPosition: 'bottom-center', sliderEdge: 'left', handedness: 'right',
+    scaleFactor: 1.0, autoFadeSliders: true, floatingPalettes: false,
+    visibleWidgets: { topPill: true, quickPill: true, edgeSliders: true, pinnedBrushes: false, selectionGridBar: false },
+    pinnedBrushes: PINNED_DEFAULT,
+  },
+  {
+    id: 'tablet-lefty', name: 'Tablet Left-Handed', builtin: true,
+    dockPosition: 'left', sliderEdge: 'right', handedness: 'left',
+    scaleFactor: 1.05, autoFadeSliders: true, floatingPalettes: false,
+    visibleWidgets: { topPill: true, quickPill: true, edgeSliders: true, pinnedBrushes: true, selectionGridBar: true },
+    pinnedBrushes: PINNED_DEFAULT,
+  },
+  {
+    id: 'desktop-studio', name: 'Desktop Full Studio', builtin: true,
+    dockPosition: 'left', sliderEdge: 'left', handedness: 'right',
+    scaleFactor: 1.0, autoFadeSliders: false, floatingPalettes: true,
+    visibleWidgets: { topPill: true, quickPill: true, edgeSliders: true, pinnedBrushes: true, selectionGridBar: true },
+    pinnedBrushes: PINNED_DEFAULT,
+  },
+];
+
+export const DEFAULT_TABLET = {
+  enabled: false,
+  widthMm: 152,
+  heightMm: 95,
+  screenDiagonalInches: 15.6,
+  mode: 'fit-inside', // fit-inside | fit-width | fit-height | exact-1to1
+  alignX: 0.5,
+  alignY: 0.5,
+  showActiveArea: true,
+  constrainUi: false,
+  mouseTestMode: false, // treat mouse as stylus for desktop testing
+};
+
+export const DEFAULT_GRID = {
+  visible: false,
+  snap: false,
+  type: 'square', // square | iso | perspective
+  spacing: 64,    // canvas px
+  color: '#3a4152',
+  opacity: 0.5,
+  perspective: { vp1x: 0.5, vp1y: 0.45, vp2x: 0.5, vp2y: 0.45, twoPoint: false },
+};
+
+export const DEFAULT_SYMMETRY = {
+  enabled: false,
+  axes: 1,          // 1..16 radial kaleidoscope repetitions
+  mirrorH: false,
+  mirrorV: false,
+  pivotX: 0.5,      // canvas fraction
+  pivotY: 0.5,
+};
+
+export const DEFAULT_ALCHEMY = {
+  enabled: false,
+  mode: 'ribbon',   // ribbon | autofill | scatter | blind
+  ribbonWidth: 22,
+  fillMode: 'flat', // flat | gradient
+  scatterShape: 'polygon',
+  scatterAmount: 5,
+};
+
+export const DEFAULT_SETTINGS = {
+  undoSteps: 10,
+  brushSize: 24,
+  brushOpacity: 1.0,
+  activeBrushId: 'block-oil',
+  activeTool: 'brush',  // brush | eraser | line | fill | select-rect | select-lasso | wand | alchemy
+  color: DEFAULT_COLOR,
+  layoutPresetId: 'phone-thumb',
+  palmRejection: true,
+};
+
+export const CANVAS_PRESETS = [
+  { id: 'screen', name: 'Device screen', width: 0, height: 0 }, // resolved at runtime
+  { id: 'sq1024', name: '1024 × 1024', width: 1024, height: 1024 },
+  { id: 'hd1080', name: '1920 × 1080', width: 1920, height: 1080 },
+  { id: 'sq720', name: '720 × 720', width: 720, height: 720 },
+  { id: 'sq300', name: '300 × 300', width: 300, height: 300 },
+  { id: 'sq2048', name: '2048 × 2048', width: 2048, height: 2048 },
+  { id: 'a4', name: 'A4 300dpi', width: 2480, height: 3508 },
+  { id: 'custom', name: 'Custom…', width: -1, height: -1 },
+];
+
+export function resolveScreenFitSize(maxEdge) {
+  const w = Math.max(320, window.innerWidth);
+  const h = Math.max(320, window.innerHeight);
+  const scale = Math.min(1, maxEdge / Math.max(w, h));
+  // round to multiples of 4 for clean GL packing
+  return {
+    width: Math.max(256, Math.floor((w * scale) / 4) * 4),
+    height: Math.max(256, Math.floor((h * scale) / 4) * 4),
+  };
+}

@@ -1,0 +1,240 @@
+// Alchemy generative engine coordinator. Intercepts stroke samples when
+// Generative Mode is on and renders procedural geometry (ribbon strips,
+// auto-fill lasso hulls, scatter primitives) into the wet texture.
+// Blind Contour mode hides the wet sprite during the stroke.
+import { Mesh, Geometry, Shader, GlProgram, Buffer, BufferUsage } from 'pixi.js';
+import { hexToRgb } from '../brushes/colorMath.js';
+import {
+  buildRibbonStrip,
+  ribbonIndices,
+  triangulateLasso,
+  scatterShapes,
+  tessellateScatter,
+  mirrorPoints,
+} from './alchemyShapes.js';
+
+const MAX_VERTS = 4096;
+
+const FILL_VERT = /* glsl */ `
+precision highp float;
+in vec2 aPosition;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform vec4 uBBox; // minx, miny, 1/w, 1/h
+out vec2 vUV;
+
+void main(void) {
+  vUV = (aPosition - uBBox.xy) * uBBox.zw;
+  vec4 world = vec4((uWorldTransformMatrix * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+  gl_Position = vec4((uProjectionMatrix * vec3(world.xy, 1.0)).xy, 0.0, 1.0);
+}
+`;
+
+const FILL_FRAG = /* glsl */ `
+precision highp float;
+in vec2 vUV;
+out vec4 finalColor;
+uniform vec4 uColorA;  // premultiplied
+uniform vec4 uColorB;  // premultiplied
+uniform float uGradient; // 0 flat, 1 linear gradient
+
+void main(void) {
+  vec4 c = mix(uColorA, uColorB, clamp(vUV.y, 0.0, 1.0) * uGradient);
+  finalColor = c;
+}
+`;
+
+export class AlchemyEngine {
+  constructor({ renderer, canvasWidth, canvasHeight }) {
+    this.renderer = renderer;
+    this.canvasW = canvasWidth;
+    this.canvasH = canvasHeight;
+
+    this.positions = new Float32Array(MAX_VERTS * 2);
+    this.posBuffer = new Buffer({
+      data: this.positions,
+      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+      label: 'alchemy-positions',
+    });
+    this.posBuffer.static = false;
+    this.indices = new Uint16Array(MAX_VERTS * 3);
+    this.indexBuffer = new Buffer({
+      data: this.indices,
+      usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
+      label: 'alchemy-indices',
+    });
+    this.indexBuffer.static = false;
+
+    this.geometry = new Geometry({
+      attributes: {
+        aPosition: { buffer: this.posBuffer, format: 'float32x2' },
+      },
+      indexBuffer: this.indexBuffer,
+    });
+
+    this.shader = new Shader({
+      glProgram: GlProgram.from({ vertex: FILL_VERT, fragment: FILL_FRAG, name: 'tpaint-alchemy-fill' }),
+      resources: {
+        fillUniforms: {
+          uBBox: { value: [0, 0, 1, 1], type: 'vec4<f32>' },
+          uColorA: { value: [0, 0, 0, 1], type: 'vec4<f32>' },
+          uColorB: { value: [1, 1, 1, 1], type: 'vec4<f32>' },
+          uGradient: { value: 0, type: 'f32' },
+        },
+      },
+    });
+
+    this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
+    this.mesh.cullable = false;
+    this.mesh.eventMode = 'none';
+
+    this.points = [];
+    this.active = false;
+    this._stripScratch = [];
+    this._strokeContainer = null; // injected by engine host
+    this._sym = null;
+    this._canvasSize = { width: canvasWidth, height: canvasHeight };
+    this.onStrokePoint = null;
+  }
+
+  setSymmetry(sym) {
+    this._sym = sym;
+  }
+
+  beginStroke(cfg, hexColor, p0) {
+    this.cfg = cfg;
+    this.active = true;
+    this.points.length = 0;
+    this.indices.fill(0);
+    this._prevIdxCount = 0;
+    const rgb = hexToRgb(hexColor);
+    const a = cfg.opacity ?? 0.9;
+    const u = this.shader.resources.fillUniforms.uniforms;
+    u.uColorA[0] = (rgb.r / 255) * a;
+    u.uColorA[1] = (rgb.g / 255) * a;
+    u.uColorA[2] = (rgb.b / 255) * a;
+    u.uColorA[3] = a;
+    // gradient target: slight value shift of same hue
+    u.uColorB[0] = (rgb.r / 255) * a * 0.55;
+    u.uColorB[1] = (rgb.g / 255) * a * 0.55;
+    u.uColorB[2] = (rgb.b / 255) * a * 0.55;
+    u.uColorB[3] = a;
+    u.uGradient = cfg.fillMode === 'gradient' ? 1 : 0;
+    this._addPoint(p0);
+  }
+
+  moveTo(p) {
+    if (!this.active) return;
+    this._addPoint(p);
+  }
+
+  _addPoint(p) {
+    const last = this.points[this.points.length - 1];
+    if (last) {
+      const d = Math.hypot(p.x - last.x, p.y - last.y);
+      if (d < 1.5) return;
+      const dt = Math.max(1, (p.t || 0) - (last.t || 0));
+      p = { ...p, speed: d / dt };
+    } else {
+      p = { ...p, speed: 0.4 };
+    }
+    this.points.push(p);
+    if (this.points.length > 1200) this.points.splice(0, 200);
+  }
+
+  endStroke() {
+    this.active = false;
+  }
+
+  get blind() {
+    return this.cfg?.mode === 'blind';
+  }
+
+  /** Rebuild procedural geometry and render it into the wet texture. */
+  render(strokeContainer, targetTexture) {
+    if (!this.active || this.points.length < 2) return 0;
+    const cfg = this.cfg;
+    this._vertCount = 0;
+    this._idxCount = 0;
+    this._minx = Infinity;
+    this._miny = Infinity;
+    this._maxx = -Infinity;
+    this._maxy = -Infinity;
+
+    const copies = mirrorPoints(this._sym, this._canvasSize, this.points);
+    for (const pts of copies) {
+      if (cfg.mode === 'ribbon' || cfg.mode === 'blind') {
+        this._appendRibbon(pts, cfg);
+      } else if (cfg.mode === 'autofill') {
+        this._appendLasso(pts);
+      } else if (cfg.mode === 'scatter') {
+        this._appendScatter(pts, cfg);
+      }
+    }
+
+    if (this._idxCount > 0) {
+      // Zero-fill the tail beyond this frame's indices: those entries form
+      // degenerate triangles (index 0,0,0) which rasterize nothing. This
+      // keeps the GL index buffer at a fixed size — no per-frame realloc.
+      const fillTo = Math.max(this._idxCount, this._prevIdxCount || 0);
+      for (let i = this._idxCount; i < fillTo; i++) this.indices[i] = 0;
+      this._prevIdxCount = this._idxCount;
+      this.posBuffer.update();
+      this.indexBuffer.update();
+      const u = this.shader.resources.fillUniforms.uniforms;
+      u.uBBox[0] = this._minx;
+      u.uBBox[1] = this._miny;
+      u.uBBox[2] = 1 / Math.max(1, this._maxx - this._minx);
+      u.uBBox[3] = 1 / Math.max(1, this._maxy - this._miny);
+      this._drawCount = this._idxCount;
+      this.renderer.render({ container: strokeContainer, target: targetTexture, clear: false });
+      return this._idxCount / 3;
+    }
+    return 0;
+  }
+
+  /** Append vertices+indices into shared buffers; returns false when full. */
+  _appendMesh(vertices, indices) {
+    const vCount = vertices.length / 2;
+    if (this._vertCount + vCount > MAX_VERTS) return false;
+    if (this._idxCount + indices.length > this.indices.length) return false;
+    const vBase = this._vertCount;
+    this.positions.set(vertices, this._vertCount * 2);
+    for (let i = 0; i < indices.length; i++) {
+      this.indices[this._idxCount + i] = indices[i] + vBase;
+    }
+    for (let i = 0; i < vertices.length; i += 2) {
+      if (vertices[i] < this._minx) this._minx = vertices[i];
+      if (vertices[i] > this._maxx) this._maxx = vertices[i];
+      if (vertices[i + 1] < this._miny) this._miny = vertices[i + 1];
+      if (vertices[i + 1] > this._maxy) this._maxy = vertices[i + 1];
+    }
+    this._vertCount += vCount;
+    this._idxCount += indices.length;
+    return true;
+  }
+
+  _appendRibbon(pts, cfg) {
+    const strip = buildRibbonStrip(pts, cfg.ribbonWidth || 22, this._stripScratch);
+    const pairs = strip.length / 4;
+    if (pairs < 2) return 0;
+    // strip layout is pairs (left,right); flatten directly
+    const idx = ribbonIndices(pairs);
+    return this._appendMesh(strip, idx);
+  }
+
+  _appendLasso(pts) {
+    const tri = triangulateLasso(pts);
+    if (!tri) return 0;
+    return this._appendMesh(tri.vertices, tri.indices);
+  }
+
+  _appendScatter(pts, cfg) {
+    // Only use recent points for perf
+    const recent = pts.slice(-40);
+    const shapes = scatterShapes(recent, { amount: cfg.scatterAmount || 5, shape: cfg.scatterShape || 'polygon' });
+    const mesh = tessellateScatter(shapes);
+    if (!mesh.indices.length) return 0;
+    return this._appendMesh(mesh.vertices, mesh.indices);
+  }
+}

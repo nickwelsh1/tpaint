@@ -1,0 +1,36 @@
+/* Design tokens: dark studio palette, elevations, z-order, spacing. */
+@layer tokens {
+  :root {
+    --tp-bg: #14161c;
+    --tp-surface: #1d2029;
+    --tp-surface-2: #252938;
+    --tp-surface-3: #2e3346;
+    --tp-text: #e8eaf2;
+    --tp-text-dim: #9aa1b5;
+    --tp-accent: #5b8cff;
+    --tp-accent-2: #8c5bff;
+    --tp-danger: #ff5b6e;
+    --tp-ok: #46d19a;
+    --tp-radius-s: 8px;
+    --tp-radius-m: 14px;
+    --tp-radius-l: 22px;
+    --tp-shadow-1: 0 2px 10px rgba(0, 0, 0, 0.35);
+    --tp-shadow-2: 0 8px 30px rgba(0, 0, 0, 0.45);
+    --tp-blur: saturate(1.2) blur(14px);
+    --tp-z-canvas: 0;
+    --tp-z-guide: 5;
+    --tp-z-ui: 10;
+    --tp-z-sheet: 30;
+    --tp-z-cursor: 60;
+    --tp-scale: 1;
+    /* active tablet area insets — set by JS when constraining UI */
+    --active-x: 0px;
+    --active-y: 0px;
+    --active-w: 100vw;
+    --active-h: 100dvh;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+  }
+}

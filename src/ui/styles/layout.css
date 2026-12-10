@@ -1,0 +1,163 @@
+/* Layout: edge-to-edge canvas, UI stage constrained to the active tablet
+   area, responsive mobile/desktop zones, zen mode. */
+@layer layout {
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--tp-bg);
+    color: var(--tp-text);
+    font: 500 calc(14px * var(--tp-scale)) / 1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+
+  #app-root {
+    position: fixed;
+    inset: 0;
+    touch-action: none;
+  }
+
+  #tpaint-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: var(--tp-z-canvas);
+    touch-action: none;
+    display: block;
+  }
+
+  /* UI overlay stage: optionally constrained to the tablet active area. */
+  #ui-stage {
+    position: absolute;
+    left: var(--active-x);
+    top: var(--active-y);
+    width: var(--active-w);
+    height: var(--active-h);
+    z-index: var(--tp-z-ui);
+    pointer-events: none;
+    container-type: size;
+  }
+  #ui-stage > * {
+    pointer-events: auto;
+  }
+
+  /* Tablet calibration active-area guide (non-printing). */
+  .tp-calibration-guide {
+    position: fixed;
+    border: 2px dashed rgba(91, 140, 255, 0.75);
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 22px rgba(91, 140, 255, 0.18);
+    z-index: var(--tp-z-guide);
+    pointer-events: none;
+  }
+  .tp-calibration-guide::after {
+    content: "tablet active area";
+    position: absolute;
+    top: 4px;
+    left: 8px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: rgba(140, 170, 255, 0.85);
+    text-transform: uppercase;
+  }
+
+  /* Virtual stylus cursor reticle. */
+  .tp-cursor {
+    position: fixed;
+    left: -11px;
+    top: -11px;
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+    z-index: var(--tp-z-cursor);
+    pointer-events: none;
+    display: none;
+    will-change: transform;
+  }
+  .tp-cursor::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 3px;
+    height: 3px;
+    margin: -1.5px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.9);
+  }
+
+  /* Zen mode hides all widgets. */
+  #ui-stage.zen .tp-widget {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px);
+  }
+  .tp-widget {
+    transition: opacity 0.22s ease, transform 0.22s ease;
+  }
+
+  .tp-region {
+    position: absolute;
+    display: flex;
+    gap: 8px;
+  }
+  .tp-region-topleft {
+    top: calc(10px + var(--sat));
+    left: calc(10px + var(--sal));
+    flex-direction: row;
+  }
+  .tp-region-bottomcenter {
+    bottom: calc(12px + var(--sab));
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .tp-region-edge-left {
+    left: calc(8px + var(--sal));
+    top: 50%;
+    transform: translateY(-50%);
+    flex-direction: column;
+  }
+  .tp-region-edge-right {
+    right: calc(8px + var(--sar));
+    top: 50%;
+    transform: translateY(-50%);
+    flex-direction: column;
+  }
+  .tp-region-dock-left {
+    left: calc(8px + var(--sal));
+    bottom: calc(12px + var(--sab));
+    top: calc(64px + var(--sat));
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .tp-region-dock-right {
+    right: calc(8px + var(--sar));
+    bottom: calc(12px + var(--sab));
+    top: calc(64px + var(--sat));
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .tp-region-selbar {
+    bottom: calc(76px + var(--sab));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  /* Desktop / wide screens: docked rail + floating palettes. */
+  @container (min-width: 900px) {
+    #ui-stage .tp-region-bottomcenter.rail-mode {
+      left: calc(10px + var(--sal));
+      right: auto;
+      bottom: 50%;
+      transform: translateY(50%);
+      flex-direction: column;
+    }
+  }
+}
