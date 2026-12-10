@@ -109,6 +109,7 @@ export function buildBrushPanel(body, ctx) {
         options: [
           { id: 'round', label: 'Round' },
           { id: 'soft', label: 'Soft' },
+          { id: 'pencil', label: 'Pencil' },
           { id: 'block', label: 'Block' },
           { id: 'chisel', label: 'Chisel' },
           { id: 'spray', label: 'Spray' },

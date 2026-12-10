@@ -14,26 +14,31 @@ export function createQuickPill({ onTool, onOpenSheet, onColorButton }) {
     return btn;
   }
 
-  // Brush button carries a color dot + opens brush sheet; long-press opens color.
-  const colorDot = el('span', { class: 'tp-swatch-dot' });
+  // Separate Brush and Color picker buttons so neither is cramped.
   const brushBtn = el('button', {
     class: 'tp-btn',
     type: 'button',
-    title: 'Brush — tap: select, color dot: color picker',
+    title: 'Brush & presets (B)',
     'data-ui': 'button',
-  }, [icon('brush'), colorDot]);
-  brushBtn.addEventListener('click', (e) => {
+  }, [icon('brush')]);
+  brushBtn.addEventListener('click', () => {
     onTool?.('brush');
     onOpenSheet?.('brush');
   });
-  colorDot.addEventListener('click', (e) => {
-    e.stopPropagation();
-    onColorButton?.();
-  });
   buttons.set('brush', brushBtn);
+
+  const colorDot = el('span', { class: 'tp-swatch-dot' });
+  const colorBtn = el('button', {
+    class: 'tp-btn',
+    type: 'button',
+    title: 'Color picker (Alt+click eyedropper)',
+    'data-ui': 'button',
+  }, [colorDot]);
+  colorBtn.addEventListener('click', () => onColorButton?.());
 
   const pill = el('div', { class: 'tp-pill tp-widget', dataset: { ui: 'quickpill' } }, [
     brushBtn,
+    colorBtn,
     toolBtn('eraser', 'eraser', 'Eraser (E)'),
     toolBtn('alchemy', 'alchemy', 'Alchemy generative tools (A)'),
     toolBtn('select-rect', 'select-rect', 'Rectangle select (M)'),

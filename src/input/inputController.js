@@ -76,6 +76,9 @@ export class InputController {
       }
     }
 
+    // Never start a canvas stroke/selection when pointerdown hits a UI element.
+    if (e.target && e.target.id !== 'tpaint-canvas') return;
+
     if (this._drawing) return;
 
     // Begin a potential stroke / tap.
@@ -87,7 +90,12 @@ export class InputController {
     const p = this._toCanvasPoint(e);
     if (e.pointerType === 'touch') this.gestures.trackDrawStart(e);
     if (this.onStrokeBegin) this.onStrokeBegin(p, this._ctxFor(e));
-    if (e.target && e.target.id === 'tpaint-canvas') e.preventDefault();
+    if (e.target && e.target.id === 'tpaint-canvas') {
+      if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur?.();
+      }
+      e.preventDefault();
+    }
   }
 
   _onMove(e) {
@@ -178,9 +186,21 @@ export class InputController {
     const src = base || ev;
     // 1. tablet remap (screen space)
     const remapped = this.stylusRouter.remapScreenPoint(ev.clientX, ev.clientY, src.pointerType);
-    // 2. camera inverse
-    const c = this.camera.screenToCanvas(remapped.x, remapped.y, this._scratch);
-    // 3. grid snap
+    // 2. normalize against actual canvas bounding rect so DevTools / mobile
+    //    virtual keyboard / browser zoom resizes never offset pointer vs mark
+    let sx = remapped.x;
+    let sy = remapped.y;
+    const canvasEl = this.root.querySelector('#tpaint-canvas');
+    if (canvasEl) {
+      const rect = canvasEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        sx = (remapped.x - rect.left) * (this.camera.viewW / rect.width);
+        sy = (remapped.y - rect.top) * (this.camera.viewH / rect.height);
+      }
+    }
+    // 3. camera inverse
+    const c = this.camera.screenToCanvas(sx, sy, this._scratch);
+    // 4. grid snap
     const snapped = this.snapFn(c.x, c.y);
     return {
       x: snapped.x,

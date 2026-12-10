@@ -60,11 +60,13 @@ uniform sampler2D uTipTex;
 uniform sampler2D uGrainTex;
 uniform float uGrainDepth;  // 0..1 how much grain carves the tip
 uniform float uUseGrain;    // 0 or 1
+uniform float uHardness;    // 0..1 tip edge hardness
 
 out vec4 finalColor;
 
 void main(void) {
-  float tip = texture(uTipTex, vTipUV).a;
+  float rawTip = texture(uTipTex, vTipUV).a;
+  float tip = smoothstep(0.0, max(0.04, 1.0 - uHardness * 0.96), rawTip);
   float carve = 1.0;
   if (uUseGrain > 0.5) {
     float grain = texture(uGrainTex, vGrainUV).r;
@@ -96,17 +98,29 @@ export function createBrushShader(tipTexture, grainTexture) {
         uGrainTexel: { value: [1 / 256, 1 / 256], type: 'vec2<f32>' },
         uGrainDepth: { value: 0, type: 'f32' },
         uUseGrain: { value: 0, type: 'f32' },
+        uHardness: { value: 0.7, type: 'f32' },
       },
     },
   });
   return shader;
 }
 
-/** Update per-brush grain uniforms on a shader. */
-export function configureBrushShader(shader, { grainDepth = 0, grainScale = 1, grainSize = 256, useGrain = false }) {
+/** Update per-brush textures and uniforms on a shader. */
+export function configureBrushShader(shader, {
+  tipTexture = null,
+  grainTexture = null,
+  grainDepth = 0,
+  grainScale = 1,
+  grainSize = 256,
+  useGrain = false,
+  hardness = 0.7,
+}) {
+  if (tipTexture) shader.resources.uTipTex = tipTexture.source;
+  if (grainTexture) shader.resources.uGrainTex = grainTexture.source;
   const u = shader.resources.brushUniforms.uniforms;
   u.uGrainDepth = grainDepth;
   u.uUseGrain = useGrain ? 1 : 0;
+  u.uHardness = hardness;
   const s = 1 / (grainSize * Math.max(0.05, grainScale));
   u.uGrainTexel[0] = s;
   u.uGrainTexel[1] = s;

@@ -12,6 +12,7 @@ import { buildLayersPanel } from './components/layersPanel.js';
 import { buildAlchemyPanel } from './components/alchemyPanel.js';
 import { buildSettingsPanel } from './components/layoutSettings.js';
 import { buildExportPanel } from './components/exportModal.js';
+import { buildHelpPanel } from './components/helpPanel.js';
 import { createColorPicker } from './components/colorPicker.js';
 import { createGallery } from './components/galleryDrawer.js';
 import { validateLayout, getBuiltinLayout } from '../state/layoutSchema.js';
@@ -30,6 +31,7 @@ export function createUiRoot(appRoot, ctx) {
     onUndo: () => ctx.onUndo?.(),
     onRedo: () => ctx.onRedo?.(),
     onFit: () => ctx.onFit?.(),
+    onFlipView: () => ctx.onFlipView?.(),
     onZen: () => zen(),
   });
 
@@ -75,7 +77,8 @@ export function createUiRoot(appRoot, ctx) {
       btn.addEventListener('click', () => ctx.onSelectBrush?.(brush.id));
       pinnedStrip.append(btn);
     }
-    pinnedStrip.style.display = ids.length ? '' : 'none';
+    const visible = currentLayout ? currentLayout.visibleWidgets.pinnedBrushes : true;
+    pinnedStrip.style.display = visible && ids.length ? '' : 'none';
   }
 
   // --- sheet registration ---
@@ -111,6 +114,10 @@ export function createUiRoot(appRoot, ctx) {
     title: 'Export & Import',
     build: (body) => buildExportPanel(body, ctx.exportPanelCtx),
   });
+  sheets.register('help', {
+    title: 'Help & Shortcuts',
+    build: (body) => buildHelpPanel(body),
+  });
 
   const gallery = createGallery({
     uiStage,
@@ -131,7 +138,7 @@ export function createUiRoot(appRoot, ctx) {
 
   uiStage.append(regionTopLeft, regionBottom, regionSliderLeft, regionSliderRight, regionSelBar, regionPinned);
 
-  // Export button in top pill region (right side of screen).
+  // Export + Help buttons in top-right pill.
   const exportBtn = el('button', {
     class: 'tp-btn',
     type: 'button',
@@ -139,11 +146,44 @@ export function createUiRoot(appRoot, ctx) {
     'data-ui': 'button',
     onclick: () => sheets.open('export'),
   }, [icon('export')]);
+  const helpBtn = el('button', {
+    class: 'tp-btn',
+    type: 'button',
+    title: 'Help & shortcuts (?)',
+    'data-ui': 'button',
+    onclick: () => sheets.open('help'),
+  }, [icon('help')]);
   const regionTopRight = el('div', {
     class: 'tp-region',
     style: { top: 'calc(10px + var(--sat))', right: 'calc(10px + var(--sar))' },
-  }, [el('div', { class: 'tp-pill tp-widget' }, [exportBtn])]);
+  }, [el('div', { class: 'tp-pill tp-widget' }, [exportBtn, helpBtn])]);
   uiStage.append(regionTopRight);
+
+  // Top-right artwork navigator preview (toggleable in Settings).
+  const navCanvas = el('canvas', { width: 112, height: 84 });
+  const navigatorBox = el('div', {
+    class: 'tp-navigator tp-widget',
+    title: 'Artwork preview (click to fit to screen)',
+    'data-ui': 'navigator',
+    onclick: () => ctx.onFit?.(),
+  }, [navCanvas]);
+  navigatorBox.style.display = 'none';
+  uiStage.append(navigatorBox);
+
+  function updateNavigator(srcCanvas, docW, docH) {
+    if (!srcCanvas || !docW || !docH) return;
+    const maxEdge = 112;
+    const scale = Math.min(maxEdge / docW, maxEdge / docH);
+    const w = Math.max(24, Math.round(docW * scale));
+    const h = Math.max(24, Math.round(docH * scale));
+    if (navCanvas.width !== w || navCanvas.height !== h) {
+      navCanvas.width = w;
+      navCanvas.height = h;
+    }
+    const c2d = navCanvas.getContext('2d');
+    c2d.clearRect(0, 0, w, h);
+    c2d.drawImage(srcCanvas, 0, 0, w, h);
+  }
 
   // --- layout application ---
   let currentLayout = null;
@@ -176,6 +216,7 @@ export function createUiRoot(appRoot, ctx) {
     edgeSliders.el.style.display = layout.visibleWidgets.edgeSliders ? '' : 'none';
     selBar.el.style.display = layout.visibleWidgets.selectionGridBar ? '' : 'none';
     pinnedStrip.style.display = layout.visibleWidgets.pinnedBrushes ? '' : 'none';
+    navigatorBox.style.display = layout.visibleWidgets.navigator ? '' : 'none';
 
     renderPinned();
   }
@@ -198,8 +239,8 @@ export function createUiRoot(appRoot, ctx) {
     } else {
       uiStage.style.setProperty('--active-x', '0px');
       uiStage.style.setProperty('--active-y', '0px');
-      uiStage.style.setProperty('--active-w', '100vw');
-      uiStage.style.setProperty('--active-h', '100dvh');
+      uiStage.style.setProperty('--active-w', '100%');
+      uiStage.style.setProperty('--active-h', '100%');
     }
   }
 
@@ -228,6 +269,7 @@ export function createUiRoot(appRoot, ctx) {
     selBar,
     applyLayout,
     renderPinned,
+    updateNavigator,
     zen,
     setActiveArea,
     setGuideRect,

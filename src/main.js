@@ -133,6 +133,8 @@ async function boot() {
     brushEngine.onBatchFull = () => brushEngine.flush(renderer, strokeContainer, bakePipeline.wetTexture);
 
     const alchemyEngine = new AlchemyEngine({ renderer, canvasWidth: width, canvasHeight: height });
+    alchemyEngine.onStrokePoint = (x, y, radius) => undoManager.expandDirty(x, y, radius);
+    alchemyEngine.mesh.visible = false;
     strokeContainer.addChild(alchemyEngine.mesh);
 
     // Overlays.
@@ -164,8 +166,9 @@ async function boot() {
       requestRender();
     };
 
-    undoManager.onChange = (canUndo, canRedo) => {
+    doc.undoManager.onChange = (canUndo, canRedo) => {
       ui?.topPill.setUndoRedo(canUndo, canRedo);
+      refreshNavigatorSoon();
     };
 
     return doc;
@@ -279,7 +282,9 @@ async function boot() {
     doc.undoManager.beginStroke();
 
     const alchemy = store.get('alchemy');
-    strokeIsAlchemy = alchemy.enabled && tool === 'alchemy';
+    strokeIsAlchemy = tool === 'alchemy';
+    doc.batcher.mesh.visible = !strokeIsAlchemy;
+    doc.alchemyEngine.mesh.visible = strokeIsAlchemy;
     if (strokeIsAlchemy) {
       doc.alchemyEngine.beginStroke(alchemy, currentColor(), p);
     } else {
@@ -301,22 +306,8 @@ async function boot() {
     }
     if (!stroking) return;
 
-    const sym = store.get('symmetry');
-    const useSym = sym.enabled && !strokeIsAlchemy;
-
     for (const p of points) {
-      if (useSym) {
-        // Fan out through symmetry: feed the brush engine copies. Per-stamp
-        // mirror is approximate at path level; visually seamless at spacing.
-        const copies = symmetricCopies(sym, { width: doc.width, height: doc.height }, p.x, p.y);
-        // Primary point drives interpolation; copies stamp via direct injection.
-        doc.brushEngine.moveTo(p);
-        // stamp-level copies: inject extra stamps at mirrored positions
-        for (let i = 1; i < copies.length; i++) {
-          const c = copies[i];
-          doc.brushEngine.moveTo({ ...p, x: c.x, y: c.y, _copyJump: true });
-        }
-      } else if (strokeIsAlchemy) {
+      if (strokeIsAlchemy) {
         doc.alchemyEngine.moveTo(p);
       } else {
         doc.brushEngine.moveTo(p);
@@ -354,6 +345,7 @@ async function boot() {
     doc.bakePipeline.wetSprite.visible = false;
     persistence.scheduleSave(artworkId, layer.id);
     refreshLayerThumbsSoon();
+    refreshNavigatorSoon();
     requestRender();
   }
 
@@ -402,8 +394,23 @@ async function boot() {
     if (selectDrag.tool === 'select-rect') {
       const a = pts[0];
       const b = pts[pts.length - 1];
+      if (Math.abs(b.x - a.x) <= 1 || Math.abs(b.y - a.y) <= 1) {
+        doc.selection.clear();
+        return;
+      }
       doc.selection.selectRect(a.x, a.y, b.x, b.y);
     } else {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      if (pts.length < 3 || (maxX - minX) <= 1 || (maxY - minY) <= 1) {
+        doc.selection.clear();
+        return;
+      }
       doc.selection.selectLasso(pts);
     }
   }
@@ -442,6 +449,7 @@ async function boot() {
     doc.undoManager.endStrokeCapture();
     g.destroy();
     persistence.scheduleSave(artworkId, layer.id);
+    refreshNavigatorSoon();
     requestRender();
   }
 
@@ -494,15 +502,21 @@ async function boot() {
 
   camera.onChange = () => {
     doc?.pivot.position();
+    updateBrushCursor();
     requestRender();
   };
 
-  window.addEventListener('resize', () => {
-    ctx.resizeScreen();
-    camera.setViewport(window.innerWidth, window.innerHeight);
+  function handleViewportResize() {
+    const { w, h } = ctx.resizeScreen();
+    camera.setViewport(w, h);
     updateTabletOverlays();
     requestRender();
-  });
+  }
+  window.addEventListener('resize', handleViewportResize);
+  window.visualViewport?.addEventListener('resize', handleViewportResize);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(handleViewportResize).observe(appRoot);
+  }
 
   // ---------------- input wiring ----------------
   const stylusRouter = new StylusRouter({
@@ -546,15 +560,25 @@ async function boot() {
   input.onStrokeEnd = (info) => strokeEnd(info);
   input.onTapTool = (p, c) => tapTool(p, c);
 
+  function toggleFlipView() {
+    const flipped = camera.toggleFlipX();
+    ui?.topPill.setFlipped(flipped);
+  }
+
   const keys = new KeyboardShortcuts();
   keys.onTool = (tool) => setTool(tool);
   keys.onUndo = () => doc?.undoManager.undo();
   keys.onRedo = () => doc?.undoManager.redo();
   keys.onFit = () => camera.fitToScreen();
+  keys.onZoom = (factor) => camera.pinchAt(camera.viewW / 2, camera.viewH / 2, factor, 0);
+  keys.onFlipView = () => toggleFlipView();
+  keys.onHelp = () => ui?.sheets.open('help');
+  keys.onEscape = () => ui?.sheets.close();
   keys.onZen = () => ui?.zen();
   keys.onBrushSize = (dir) => {
     sliderSizePx = Math.min(128, Math.max(1, sliderSizePx + dir * Math.max(1, sliderSizePx * 0.12)));
     ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
+    updateBrushCursor();
   };
   keys.onSelectAll = () => doc?.selection.selectAll();
   keys.onDeselect = () => doc?.selection.clear();
@@ -571,8 +595,69 @@ async function boot() {
     doc.activeTool = tool;
     store.patch('settings', { activeTool: tool });
     ui?.quickPill.setActiveTool(tool);
+    doc.pivot.setVisible(!!store.get('symmetry').enabled && tool === 'alchemy');
+    updateBrushCursor();
     persistSettingsSoon();
   }
+
+  // ---------------- Photoshop-style brush cursor reticle ----------------
+  const brushCursorEl = document.createElement('div');
+  brushCursorEl.className = 'tp-brush-cursor';
+  brushCursorEl.setAttribute('aria-hidden', 'true');
+  document.body.append(brushCursorEl);
+
+  const cursorState = { x: 0, y: 0, visible: false };
+  const CROSSHAIR_THRESHOLD_PX = 10;
+
+  function hideBrushCursor() {
+    cursorState.visible = false;
+    brushCursorEl.style.display = 'none';
+    ctx.canvas.classList.remove('tp-hide-cursor');
+  }
+
+  function updateBrushCursor() {
+    if (!cursorState.visible || !doc) {
+      brushCursorEl.style.display = 'none';
+      ctx.canvas.classList.remove('tp-hide-cursor');
+      return;
+    }
+    const tool = doc.activeTool;
+    const isCircleTool = tool === 'brush' || tool === 'eraser';
+    const diameter = sliderSizePx * camera.scale;
+    const crosshair = !isCircleTool || diameter < CROSSHAIR_THRESHOLD_PX;
+
+    brushCursorEl.classList.toggle('is-crosshair', crosshair);
+    if (crosshair) {
+      const half = 8.5;
+      brushCursorEl.style.transform = `translate3d(${cursorState.x - half}px, ${cursorState.y - half}px, 0)`;
+    } else {
+      const size = Math.max(CROSSHAIR_THRESHOLD_PX, diameter);
+      const half = size * 0.5;
+      brushCursorEl.style.width = `${size}px`;
+      brushCursorEl.style.height = `${size}px`;
+      brushCursorEl.style.transform = `translate3d(${cursorState.x - half}px, ${cursorState.y - half}px, 0)`;
+    }
+    brushCursorEl.style.display = 'block';
+    ctx.canvas.classList.add('tp-hide-cursor');
+  }
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') {
+      hideBrushCursor();
+      return;
+    }
+    const overCanvas = e.target === ctx.canvas;
+    if (!overCanvas && !stroking) {
+      hideBrushCursor();
+      return;
+    }
+    const p = stylusRouter.remapScreenPoint(e.clientX, e.clientY, e.pointerType);
+    cursorState.x = p.x;
+    cursorState.y = p.y;
+    cursorState.visible = true;
+    updateBrushCursor();
+  }, { passive: true });
+  document.addEventListener('pointerleave', hideBrushCursor);
 
   // ---------------- grid & symmetry reactivity ----------------
   store.subscribe('grid', (grid) => {
@@ -583,7 +668,7 @@ async function boot() {
   store.subscribe('symmetry', (sym) => {
     if (!doc) return;
     doc.alchemyEngine.setSymmetry(sym);
-    doc.pivot.setVisible(!!sym.enabled);
+    doc.pivot.setVisible(!!sym.enabled && doc.activeTool === 'alchemy');
     requestRender();
   });
   store.subscribe('tablet', () => updateTabletOverlays());
@@ -698,6 +783,7 @@ async function boot() {
     doc.undoManager.clear();
     await idbSet(K.lastActive, id);
     camera.fitToScreen();
+    refreshNavigatorSoon();
     requestRender();
     return true;
   }
@@ -717,7 +803,21 @@ async function boot() {
     setupDocument({ width, height });
     await idbSet(K.lastActive, artworkId);
     persistence.scheduleSave(artworkId, doc.layerManager.layers[0]?.id);
+    refreshNavigatorSoon();
     requestRender();
+  }
+
+  let navTimer = null;
+  function refreshNavigatorSoon() {
+    if (navTimer || !doc || !ui) return;
+    navTimer = setTimeout(() => {
+      navTimer = null;
+      if (!doc || !ui?.layout?.visibleWidgets?.navigator) return;
+      const flat = compositeFlat(renderer, doc.layerManager, doc.width, doc.height);
+      const canvas = textureToCanvas(renderer, flat, doc.width, doc.height);
+      flat.destroy(true);
+      ui.updateNavigator(canvas, doc.width, doc.height);
+    }, 180);
   }
 
   // ---------------- thumbnails ----------------
@@ -739,15 +839,23 @@ async function boot() {
     }, 900);
   }
 
+  function selectBrush(id) {
+    const brush = allBrushes().find((b) => b.id === id);
+    if (!brush) return;
+    store.patch('settings', { activeBrushId: id });
+    if (brush.size) {
+      sliderSizePx = brush.size;
+      ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
+    }
+    setTool(brush.blendMode === 'erase' ? 'eraser' : 'brush');
+    ui?.renderPinned();
+  }
+
   // ---------------- UI contexts ----------------
   const brushPanelCtx = {
     getBrushes: allBrushes,
     getActiveBrush,
-    setActiveBrush: (id) => {
-      store.patch('settings', { activeBrushId: id });
-      ui?.renderPinned();
-      persistSettingsSoon();
-    },
+    setActiveBrush: (id) => selectBrush(id),
     updateBrush: (partial) => {
       const brush = getActiveBrush();
       Object.assign(brush, partial);
@@ -801,16 +909,17 @@ async function boot() {
   const settingsPanelCtx = {
     layouts: () => [...customLayouts, ...['phone-thumb', 'tablet-lefty', 'desktop-studio'].map(getBuiltinLayout)],
     activeLayoutId: () => store.get('settings').layoutPresetId,
+    activeLayout: () => ui?.layout,
     applyLayout: (id, overrides = {}) => {
-      const base = customLayouts.find((l) => l.id === id) || getBuiltinLayout(id);
+      const hasOverrides = Object.keys(overrides).length > 0;
+      const base = (hasOverrides && ui?.layout?.id === id)
+        ? ui.layout
+        : (customLayouts.find((l) => l.id === id) || getBuiltinLayout(id));
       const merged = { ...base, ...overrides, visibleWidgets: { ...base.visibleWidgets, ...(overrides.visibleWidgets || {}) } };
       ui?.applyLayout(merged);
       store.patch('settings', { layoutPresetId: id });
-      if (Object.keys(overrides).length) {
-        // persist overrides into custom slot for builtin edits
-        persistSettingsSoon();
-      }
       persistSettingsSoon();
+      if (merged.visibleWidgets.navigator) refreshNavigatorSoon();
     },
     saveCustomLayout: (name) => {
       const cur = ui?.layout;
@@ -826,6 +935,8 @@ async function boot() {
       doc?.undoManager.setMaxSteps(n);
       persistSettingsSoon();
     },
+    getGrid: () => store.get('grid'),
+    setGrid: (partial) => store.set('grid', { ...store.get('grid'), ...partial }),
     getPalmRejection: () => store.get('settings').palmRejection,
     setPalmRejection: (v) => {
       store.patch('settings', { palmRejection: v });
@@ -932,9 +1043,11 @@ async function boot() {
     onUndo: () => doc?.undoManager.undo(),
     onRedo: () => doc?.undoManager.redo(),
     onFit: () => camera.fitToScreen(),
+    onFlipView: () => toggleFlipView(),
     onTool: (tool) => setTool(tool),
     onSizeSlider: (f) => {
       sliderSizePx = fractionToSize(f);
+      updateBrushCursor();
     },
     onOpacitySlider: (v) => {
       sliderOpacity = v;
@@ -961,11 +1074,7 @@ async function boot() {
     getPinnedBrushes: () => pinnedIds,
     getBrushById: (id) => allBrushes().find((b) => b.id === id),
     getActiveBrushId: () => store.get('settings').activeBrushId,
-    onSelectBrush: (id) => {
-      store.patch('settings', { activeBrushId: id });
-      setTool(id === 'eraser-soft' ? 'eraser' : 'brush');
-      ui.renderPinned();
-    },
+    onSelectBrush: (id) => selectBrush(id),
     onOpenArtwork: (id) => openArtwork(id),
     onNewArtwork: (preset) => {
       if (preset.id === 'screen') {
@@ -1082,7 +1191,7 @@ async function boot() {
   window.__tpaint = {
     store, camera, getDoc: () => doc, renderer, openArtwork, createArtwork,
     ready: true,
-    cameraState: () => ({ x: camera.x, y: camera.y, scale: camera.scale, rotation: camera.effectiveRotation, rawRotation: camera.rotation }),
+    cameraState: () => ({ x: camera.x, y: camera.y, scale: camera.scale, rotation: camera.effectiveRotation, rawRotation: camera.rotation, flipX: camera.flipX }),
     undo: () => doc?.undoManager.undo(),
     redo: () => doc?.undoManager.redo(),
     layerCount: () => doc?.layerManager.layers.length ?? 0,

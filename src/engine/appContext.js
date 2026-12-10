@@ -83,9 +83,12 @@ export async function createAppContext(host) {
   canvas.addEventListener('webglcontextlost', onContextLost, false);
 
   function resizeScreen() {
-    renderer.resize(window.innerWidth, window.innerHeight);
+    const w = Math.max(1, Math.round(host.clientWidth || window.innerWidth));
+    const h = Math.max(1, Math.round(host.clientHeight || window.innerHeight));
+    const nextDpr = Math.min(MAX_DPR, Math.max(MIN_DPR, window.devicePixelRatio || 1));
+    renderer.resize(w, h, nextDpr);
+    return { w, h, dpr: nextDpr };
   }
-  window.addEventListener('resize', resizeScreen);
 
   return {
     renderer,
@@ -107,7 +110,6 @@ export async function createAppContext(host) {
     get destroyed() { return destroyed; },
     destroy() {
       destroyed = true;
-      window.removeEventListener('resize', resizeScreen);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       renderer.destroy(true);
     },

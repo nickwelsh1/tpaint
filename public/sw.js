@@ -1,5 +1,6 @@
-// Cache-first service worker for offline cold start.
-const CACHE = 'tpaint-v1';
+// Service worker: network-first for HTML/navigation so fresh deploys never
+// serve stale index.html; cache-first for hashed static assets.
+const CACHE = 'tpaint-v2';
 const CORE = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -17,6 +18,19 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
+  const isNav = request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html');
+  if (isNav) {
+    event.respondWith(
+      fetch(request).then((response) => {
+        if (response.ok && new URL(request.url).origin === location.origin) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(request, { ignoreSearch: true })),
+    );
+    return;
+  }
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((hit) => {
       if (hit) return hit;

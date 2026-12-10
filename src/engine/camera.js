@@ -9,6 +9,7 @@ export class Camera {
     this.y = 0;
     this.scale = 1;      // screen px per canvas px
     this.rotation = 0;   // radians
+    this.flipX = false;  // non-destructive horizontal view mirror
     this.canvasW = 1;
     this.canvasH = 1;
     this.viewW = 1;
@@ -65,6 +66,11 @@ export class Camera {
     m.d = cos * s;
     m.tx = this.x;
     m.ty = this.y;
+    if (this.flipX) {
+      m.a = -m.a;
+      m.c = -m.c;
+      m.tx = this.viewW - m.tx;
+    }
     this._inverse = m.clone().invert();
     this._dirty = false;
   }
@@ -108,10 +114,18 @@ export class Camera {
 
   /** Pan by screen-space delta. */
   panBy(dx, dy) {
-    this.x += dx;
+    this.x += this.flipX ? -dx : dx;
     this.y += dy;
     this._dirty = true;
     this._notify();
+  }
+
+  /** Toggle horizontal view flip around viewport center. */
+  toggleFlipX() {
+    this.flipX = !this.flipX;
+    this._dirty = true;
+    this._notify();
+    return this.flipX;
   }
 
   /**
@@ -126,7 +140,8 @@ export class Camera {
     this._dirty = true;
     // After transform, recompute translation so the anchor stays under pivot.
     const m = this.matrix;
-    this.x = px - (m.a * anchor.x + m.c * anchor.y);
+    const tx = px - (m.a * anchor.x + m.c * anchor.y);
+    this.x = this.flipX ? this.viewW - tx : tx;
     this.y = py - (m.b * anchor.x + m.d * anchor.y);
     this._dirty = true;
     this._notify();

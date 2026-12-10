@@ -95,6 +95,7 @@ export class StampBatcher {
   reset() {
     this.count = 0;
     this._offset = 0;
+    this.geometry.instanceCount = 0;
   }
 
   get full() {

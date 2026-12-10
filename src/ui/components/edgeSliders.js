@@ -2,19 +2,21 @@
 // edge. Auto-fade during active strokes. Desktop Alt/right-drag HUD ring.
 import { el } from '../dom.js';
 
-function vslider({ label, cls, initial, oninput }) {
+function vslider({ label, cls, initial, oninput, format }) {
   const fill = el('div', { class: 'tp-vslider-fill' });
+  const valEl = el('span', { class: 'tp-vslider-val' });
   const box = el('div', {
     class: `tp-vslider ${cls}`,
     dataset: { ui: 'slider' },
     role: 'slider',
-  }, [fill, el('span', { class: 'tp-vslider-label', text: label })]);
+  }, [fill, el('span', { class: 'tp-vslider-label', text: label }), valEl]);
 
   let value = initial;
   let dragging = false;
 
   function render() {
     fill.style.height = `${Math.round(value * 100)}%`;
+    valEl.textContent = format ? format(value) : `${Math.round(value * 100)}`;
   }
   function setFromEvent(e) {
     const rect = box.getBoundingClientRect();
@@ -45,17 +47,19 @@ function vslider({ label, cls, initial, oninput }) {
   };
 }
 
-export function createEdgeSliders({ onSize, onOpacity, initialSize = 0.3, initialOpacity = 1 }) {
+export function createEdgeSliders({ onSize, onOpacity, initialSize = 0.3, initialOpacity = 1, formatSize = null }) {
   const sizeSlider = vslider({
     label: 'SIZE',
     cls: 'size',
     initial: initialSize,
+    format: formatSize || ((f) => `${Math.max(1, Math.round(Math.pow(128, f)))}`),
     oninput: (v) => onSize?.(v),
   });
   const opacitySlider = vslider({
     label: 'OPA',
     cls: 'opacity',
     initial: initialOpacity,
+    format: (v) => `${Math.round(v * 100)}%`,
     oninput: (v) => onOpacity?.(v),
   });
 

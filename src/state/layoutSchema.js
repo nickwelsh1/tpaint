@@ -25,6 +25,7 @@ export function validateLayout(input) {
     edgeSliders: vw.edgeSliders !== false,
     pinnedBrushes: vw.pinnedBrushes === true,
     selectionGridBar: vw.selectionGridBar === true,
+    navigator: vw.navigator === true,
   };
   out.pinnedBrushes = Array.isArray(input.pinnedBrushes)
     ? input.pinnedBrushes.filter((x) => typeof x === 'string').slice(0, 8)

@@ -9,15 +9,17 @@ import earcut from 'earcut';
 
 // Solid-fill shader writing coverage into the mask texture.
 const MASK_VERT = /* glsl */ `
+#version 300 es
 precision highp float;
 in vec2 aPosition;
 uniform vec2 uViewport;
 void main(void) {
   vec2 clip = (aPosition / uViewport) * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  gl_Position = vec4(clip.x, clip.y, 0.0, 1.0);
 }
 `;
 const MASK_FRAG = /* glsl */ `
+#version 300 es
 precision highp float;
 out vec4 finalColor;
 uniform vec4 uValue;

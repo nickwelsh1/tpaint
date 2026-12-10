@@ -28,6 +28,9 @@
     touch-action: none;
     display: block;
   }
+  #tpaint-canvas.tp-hide-cursor {
+    cursor: none;
+  }
 
   /* UI overlay stage: optionally constrained to the tablet active area. */
   #ui-stage {
@@ -91,6 +94,49 @@
     background: rgba(255, 255, 255, 0.9);
   }
 
+  /* Photoshop-style brush size & position cursor reticle. */
+  .tp-brush-cursor {
+    position: fixed;
+    left: 0;
+    top: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0.92);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+    z-index: var(--tp-z-cursor);
+    pointer-events: none;
+    display: none;
+    box-sizing: border-box;
+    will-change: transform;
+  }
+  .tp-brush-cursor.is-crosshair {
+    width: 17px !important;
+    height: 17px !important;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .tp-brush-cursor.is-crosshair::before,
+  .tp-brush-cursor.is-crosshair::after {
+    content: "";
+    position: absolute;
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+  }
+  .tp-brush-cursor.is-crosshair::before {
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1.5px;
+    transform: translateY(-50%);
+  }
+  .tp-brush-cursor.is-crosshair::after {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1.5px;
+    transform: translateX(-50%);
+  }
+
   /* Zen mode hides all widgets. */
   #ui-stage.zen .tp-widget {
     opacity: 0;
@@ -137,6 +183,10 @@
     flex-direction: column;
     align-items: flex-start;
   }
+  .tp-region-dock-left .tp-pill,
+  .tp-region-dock-right .tp-pill {
+    flex-direction: column;
+  }
   .tp-region-dock-right {
     right: calc(8px + var(--sar));
     bottom: calc(12px + var(--sab));
@@ -145,7 +195,7 @@
     align-items: flex-end;
   }
   .tp-region-selbar {
-    bottom: calc(76px + var(--sab));
+    top: calc(10px + var(--sat));
     left: 50%;
     transform: translateX(-50%);
   }

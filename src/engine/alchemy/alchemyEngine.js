@@ -16,6 +16,7 @@ import {
 const MAX_VERTS = 4096;
 
 const FILL_VERT = /* glsl */ `
+#version 300 es
 precision highp float;
 in vec2 aPosition;
 uniform mat3 uProjectionMatrix;
@@ -31,6 +32,7 @@ void main(void) {
 `;
 
 const FILL_FRAG = /* glsl */ `
+#version 300 es
 precision highp float;
 in vec2 vUV;
 out vec4 finalColor;
@@ -187,7 +189,13 @@ export class AlchemyEngine {
       u.uBBox[2] = 1 / Math.max(1, this._maxx - this._minx);
       u.uBBox[3] = 1 / Math.max(1, this._maxy - this._miny);
       this._drawCount = this._idxCount;
-      this.renderer.render({ container: strokeContainer, target: targetTexture, clear: false });
+      if (this.onStrokePoint && Number.isFinite(this._minx)) {
+        const cx = (this._minx + this._maxx) * 0.5;
+        const cy = (this._miny + this._maxy) * 0.5;
+        const r = Math.hypot(this._maxx - this._minx, this._maxy - this._miny) * 0.5 + 8;
+        this.onStrokePoint(cx, cy, r);
+      }
+      this.renderer.render({ container: strokeContainer, target: targetTexture, clear: true });
       return this._idxCount / 3;
     }
     return 0;

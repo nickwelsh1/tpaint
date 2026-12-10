@@ -5,8 +5,9 @@ import { buildTabletPanel } from './tabletCalibration.js';
 
 export function buildSettingsPanel(body, ctx) {
   const {
-    layouts, activeLayoutId, applyLayout, saveCustomLayout,
+    layouts, activeLayoutId, activeLayout, applyLayout, saveCustomLayout,
     getUndoSteps, setUndoSteps,
+    getGrid, setGrid,
     tabletCtx, getPalmRejection, setPalmRejection,
   } = ctx;
 
@@ -74,7 +75,7 @@ export function buildSettingsPanel(body, ctx) {
       },
     }));
 
-    const layout = layouts().find((l) => l.id === activeLayoutId());
+    const layout = activeLayout?.() || layouts().find((l) => l.id === activeLayoutId());
     if (layout) {
       content.append(
         el('div', { class: 'tp-section-label', text: 'Customize' }),
@@ -101,18 +102,60 @@ export function buildSettingsPanel(body, ctx) {
         })),
         row('Pinned brushes row', toggle({
           checked: layout.visibleWidgets.pinnedBrushes,
-          onchange: (v) => applyLayout(layout.id, { visibleWidgets: { ...layout.visibleWidgets, pinnedBrushes: v } }),
+          onchange: (v) => {
+            const cur = activeLayout?.() || layout;
+            applyLayout(cur.id, { visibleWidgets: { ...cur.visibleWidgets, pinnedBrushes: v } });
+          },
         })),
         row('Selection/grid bar', toggle({
           checked: layout.visibleWidgets.selectionGridBar,
-          onchange: (v) => applyLayout(layout.id, { visibleWidgets: { ...layout.visibleWidgets, selectionGridBar: v } }),
+          onchange: (v) => {
+            const cur = activeLayout?.() || layout;
+            applyLayout(cur.id, { visibleWidgets: { ...cur.visibleWidgets, selectionGridBar: v } });
+          },
+        })),
+        row('Artwork preview', toggle({
+          checked: !!layout.visibleWidgets.navigator,
+          onchange: (v) => {
+            const cur = activeLayout?.() || layout;
+            applyLayout(cur.id, { visibleWidgets: { ...cur.visibleWidgets, navigator: v } });
+          },
         })),
       );
     }
   }
 
   function renderGeneral() {
+    const grid = getGrid?.() || { visible: false, type: 'square', spacing: 64, opacity: 0.5, snap: false };
     content.append(
+      el('div', { class: 'tp-section-label', text: 'Grid' }),
+      row('Show grid', toggle({
+        checked: !!grid.visible,
+        onchange: (v) => setGrid?.({ visible: v }),
+      })),
+      row('Grid type', segmented({
+        options: [
+          { id: 'square', label: 'Square' },
+          { id: 'iso', label: 'Iso' },
+          { id: 'perspective', label: 'Persp.' },
+        ],
+        value: grid.type || 'square',
+        onchange: (v) => setGrid?.({ type: v, visible: true }),
+      })),
+      row('Grid size', slider({
+        min: 8, max: 256, step: 4, value: grid.spacing || 64,
+        format: (v) => `${Math.round(v)}px`,
+        oninput: (v) => setGrid?.({ spacing: v, visible: true }),
+      })),
+      row('Grid opacity', slider({
+        min: 0.1, max: 1, step: 0.05, value: grid.opacity ?? 0.5,
+        oninput: (v) => setGrid?.({ opacity: v }),
+      })),
+      row('Grid snap', toggle({
+        checked: !!grid.snap,
+        onchange: (v) => setGrid?.({ snap: v }),
+      })),
+      el('div', { class: 'tp-section-label', text: 'App' }),
       row('Undo steps', slider({
         min: 5, max: 25, step: 1, value: getUndoSteps(),
         oninput: (v) => setUndoSteps(v),
@@ -124,7 +167,7 @@ export function buildSettingsPanel(body, ctx) {
       el('div', { class: 'tp-section-label', text: 'Keyboard shortcuts' }),
       el('p', {
         style: { color: 'var(--tp-text-dim)', fontSize: '12px', lineHeight: '1.7' },
-        html: 'B brush · E eraser · M rect select · L lasso · W wand · G fill · A alchemy · F fit · Z zen<br>[ ] brush size · Ctrl+Z undo · Ctrl+Shift+Z redo · Ctrl+A select all · Ctrl+D deselect · Space pan · Alt eyedropper',
+        html: 'Press <b>?</b> anytime for the full button & shortcut reference.<br>B brush · E eraser · A alchemy · M rect · L lasso · W wand · G fill · F fit · H flip view · Z zen · - / + zoom · [ ] size',
       }),
     );
   }

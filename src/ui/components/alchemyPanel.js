@@ -10,12 +10,7 @@ export function buildAlchemyPanel(body, ctx) {
     const sym = getSymmetry();
 
     body.append(
-      row('Generative mode', toggle({
-        checked: alchemy.enabled,
-        onchange: (v) => setAlchemy({ enabled: v }),
-        label: alchemy.enabled ? 'On' : 'Off',
-      })),
-      row('Mode', segmented({
+      row('Alchemy brush', segmented({
         options: [
           { id: 'ribbon', icon: 'ribbon', label: 'Ribbon' },
           { id: 'autofill', icon: 'auto-fill-lasso', label: 'Auto-Fill' },
@@ -23,7 +18,7 @@ export function buildAlchemyPanel(body, ctx) {
           { id: 'blind', icon: 'blind-contour', label: 'Blind' },
         ],
         value: alchemy.mode,
-        onchange: (v) => setAlchemy({ mode: v, enabled: true }),
+        onchange: (v) => { setAlchemy({ mode: v, enabled: true }); render(); },
       })),
     );
 

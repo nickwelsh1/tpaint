@@ -4,6 +4,12 @@ import { test, run, expect } from './runner.mjs';
 async function waitReady(page) {
   await page.goto('http://localhost:5199/');
   await page.waitForFunction(() => window.__tpaint?.ready === true, null, { timeout: 15000 });
+  // Gallery drawer auto-opens on boot; close it before interacting with canvas.
+  const closeGallery = page.locator('.tp-gallery button[title="Close gallery"]');
+  if (await closeGallery.isVisible()) {
+    await closeGallery.click();
+    await page.waitForTimeout(300);
+  }
 }
 
 test('app boots with clean console, canvas + UI visible', async ({ page, errors }) => {

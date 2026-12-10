@@ -1,0 +1,81 @@
+// Help sheet: lists all UI buttons with icons, short descriptions, and shortcuts.
+import { el, icon } from '../dom.js';
+
+const SECTIONS = [
+  {
+    title: 'Top Bar',
+    items: [
+      { icon: 'gallery', name: 'Gallery', desc: 'Open or create artworks', key: '' },
+      { icon: 'undo', name: 'Undo', desc: 'Undo last stroke or action', key: 'Ctrl+Z' },
+      { icon: 'redo', name: 'Redo', desc: 'Redo undone action', key: 'Ctrl+Shift+Z' },
+      { icon: 'fit-screen', name: 'Fit to screen', desc: 'Reset zoom and center canvas', key: 'F' },
+      { icon: 'mirror', name: 'Flip view', desc: 'Mirror canvas view horizontally', key: 'H' },
+      { icon: 'zen', name: 'Zen mode', desc: 'Hide or show all UI', key: 'Z' },
+      { icon: 'export', name: 'Export & import', desc: 'Save PNG, JPG, PSD, or artpack', key: '' },
+      { icon: 'help', name: 'Help', desc: 'Show this button & shortcut guide', key: '?' },
+    ],
+  },
+  {
+    title: 'Tools',
+    items: [
+      { icon: 'brush', name: 'Brush', desc: 'Paint and pick brush presets', key: 'B' },
+      { icon: 'eyedropper', name: 'Color', desc: 'Open color picker (or Alt-click)', key: 'Alt' },
+      { icon: 'eraser', name: 'Eraser', desc: 'Erase from active layer', key: 'E' },
+      { icon: 'alchemy', name: 'Alchemy', desc: 'Generative & symmetry brushes', key: 'A' },
+      { icon: 'select-rect', name: 'Rect select', desc: 'Select a rectangular area', key: 'M' },
+      { icon: 'fill-drip', name: 'Fill', desc: 'Fill layer or selection', key: 'G' },
+      { icon: 'layers', name: 'Layers', desc: 'Manage layers, blend & masks', key: '' },
+      { icon: 'settings', name: 'Settings', desc: 'Layout, tablet & app options', key: '' },
+    ],
+  },
+  {
+    title: 'Selection & Grid Bar',
+    items: [
+      { icon: 'select-rect', name: 'Rect marquee', desc: 'Draw rectangular selection', key: 'M' },
+      { icon: 'lasso', name: 'Lasso', desc: 'Draw freehand selection', key: 'L' },
+      { icon: 'wand', name: 'Magic wand', desc: 'Select matching color region', key: 'W' },
+      { icon: 'select-all', name: 'Select all', desc: 'Select entire canvas', key: 'Ctrl+A' },
+      { icon: 'select-inverse', name: 'Invert', desc: 'Invert active selection', key: '' },
+      { icon: 'close', name: 'Deselect', desc: 'Clear active selection', key: 'Ctrl+D' },
+      { icon: 'grid-square', name: 'Grid type', desc: 'Cycle square / iso / perspective', key: '' },
+      { icon: 'eye', name: 'Grid toggle', desc: 'Show or hide guide grid', key: '' },
+      { icon: 'snap', name: 'Grid snap', desc: 'Snap strokes to active grid', key: '' },
+    ],
+  },
+  {
+    title: 'Canvas & Navigation',
+    items: [
+      { icon: 'plus', name: 'Zoom in', desc: 'Zoom into canvas center', key: '+ / =' },
+      { icon: 'fit-screen', name: 'Zoom out', desc: 'Zoom out of canvas center', key: '-' },
+      { icon: 'sliders', name: 'Brush size', desc: 'Decrease or increase brush size', key: '[ / ]' },
+      { icon: 'pan-hand', name: 'Pan canvas', desc: 'Hold and drag to move view', key: 'Space' },
+      { icon: 'close', name: 'Close panel', desc: 'Dismiss active side panel', key: 'Esc' },
+    ],
+  },
+];
+
+export function buildHelpPanel(body) {
+  for (const section of SECTIONS) {
+    body.append(el('div', { class: 'tp-section-label', text: section.title }));
+    const list = el('div', { class: 'tp-help-list' });
+    for (const item of section.items) {
+      const rowEl = el('div', { class: 'tp-help-row' }, [
+        el('span', { class: 'tp-help-ico' }, [icon(item.icon)]),
+        el('div', { class: 'tp-help-text' }, [
+          el('span', { class: 'tp-help-name', text: item.name }),
+          el('span', { class: 'tp-help-desc', text: item.desc }),
+        ]),
+        item.key ? el('kbd', { class: 'tp-kbd', text: item.key }) : null,
+      ]);
+      list.append(rowEl);
+    }
+    body.append(list);
+  }
+  body.append(
+    el('div', { class: 'tp-section-label', text: 'Touch Gestures' }),
+    el('p', {
+      style: { color: 'var(--tp-text-dim)', fontSize: '12px', lineHeight: '1.6', margin: '0 0 8px' },
+      text: 'Pinch to zoom/rotate · 2-finger tap undo · 3-finger tap redo · 4-finger tap zen mode.',
+    }),
+  );
+}

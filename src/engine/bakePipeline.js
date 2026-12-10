@@ -19,7 +19,7 @@ uniform vec2 uViewport;
 void main(void) {
   vUV = aPosition / uViewport;
   vec2 clip = (aPosition / uViewport) * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  gl_Position = vec4(clip.x, clip.y, 0.0, 1.0);
 }
 `;
 
@@ -90,6 +90,11 @@ export class BakePipeline {
     this.wetSprite.visible = false;
     layersContainer.addChild(this.wetSprite);
 
+    // Unparented sprite used for fast-path baking into layer.texture so it
+    // never inherits worldContainer's camera transform.
+    this._bakeSprite = new Sprite(this.wetTexture);
+    this._bakeSprite.eventMode = 'none';
+
     // Injected by the engine: () => Texture | null
     this.getSelectionTexture = null;
 
@@ -138,7 +143,7 @@ export class BakePipeline {
     const needsShader = erase || alphaLock || useSelection;
 
     if (!needsShader) {
-      this.renderer.render({ container: this.wetSprite, target: layer.texture, clear: false });
+      this.renderer.render({ container: this._bakeSprite, target: layer.texture, clear: false });
     } else {
       const u = this.bakeShader.resources.bakeUniforms.uniforms;
       u.uMode = erase ? 1 : 0;

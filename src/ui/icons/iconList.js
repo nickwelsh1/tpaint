@@ -12,6 +12,7 @@ export const TP_ICONS = [
   ['trash', { name: 'trash' }],
   ['copy', { name: 'copy' }],
   ['settings', { name: 'gear-six' }],
+  ['help', { name: 'question' }],
   ['sliders', { name: 'sliders-horizontal' }],
   ['keyboard', { name: 'keyboard' }],
   ['drag-handle', { name: 'dots-six-vertical' }],
@@ -80,7 +81,7 @@ export const TP_ICONS = [
   ['rake-brush', { custom: true }],
   ['airbrush', { custom: true }],
   ['pencil', { name: 'pencil' }],
-  ['ink-pen', { name: 'pen-nib' }],
+  ['ink-pen', { name: 'pen' }],
   ['gauge', { name: 'gauge' }],
   ['waves', { name: 'wave-sine' }],
 ];

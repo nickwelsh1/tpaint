@@ -10,6 +10,10 @@ export class KeyboardShortcuts {
     this.onAltEyedropper = null; // (active)
     this.onZen = null;
     this.onFit = null;
+    this.onZoom = null;       // (factor)
+    this.onFlipView = null;
+    this.onHelp = null;
+    this.onEscape = null;
     this.onDeleteLayer = null;
     this.onNewLayer = null;
     this.onDeselect = null;
@@ -24,7 +28,13 @@ export class KeyboardShortcuts {
 
   _typing(e) {
     const t = e.target;
-    return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    if (!t) return false;
+    if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return true;
+    if (t.tagName === 'INPUT') {
+      const nonText = ['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color'];
+      return !nonText.includes((t.type || 'text').toLowerCase());
+    }
+    return false;
   }
 
   _down(e) {
@@ -66,7 +76,23 @@ export class KeyboardShortcuts {
       e.preventDefault();
       return;
     }
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-' || e.key === '_') {
+      this.onZoom?.(1 / 1.25);
+      e.preventDefault();
+      return;
+    }
+    if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+' || e.key === '=') {
+      this.onZoom?.(1.25);
+      e.preventDefault();
+      return;
+    }
     if (mod) return;
+
+    if (e.key === '?') {
+      this.onHelp?.();
+      e.preventDefault();
+      return;
+    }
 
     switch (e.code) {
       case 'KeyB': this.onTool?.('brush'); break;
@@ -77,9 +103,11 @@ export class KeyboardShortcuts {
       case 'KeyG': this.onTool?.('fill'); break;
       case 'KeyA': this.onTool?.('alchemy'); break;
       case 'KeyF': this.onFit?.(); break;
+      case 'KeyH': this.onFlipView?.(); break;
       case 'KeyZ': if (!mod) this.onZen?.(); break;
       case 'BracketLeft': this.onBrushSize?.(-1); break;
       case 'BracketRight': this.onBrushSize?.(1); break;
+      case 'Escape': this.onEscape?.(); break;
       case 'Delete':
       case 'Backspace': this.onDeleteLayer?.(); break;
       default: break;

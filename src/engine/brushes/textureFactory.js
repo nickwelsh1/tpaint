@@ -42,6 +42,31 @@ function radialTip(ctx, size, hardness) {
   ctx.putImageData(img, 0, 0);
 }
 
+function softAirbrushTip(ctx, size) {
+  // True Gaussian-like airbrush mist bell curve: dense in the very center,
+  // feathered exponentially to zero at the edge with no hard halo rim.
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const half = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - half + 0.5) / half;
+      const dy = (y - half + 0.5) / half;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      let a = 0;
+      if (d < 1) {
+        const gauss = Math.exp(-4.8 * d * d);
+        const edgeFade = 1 - d * d;
+        a = gauss * edgeFade;
+      }
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(Math.max(0, Math.min(1, a)) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
 function blockTip(ctx, size) {
   // Rounded-square block: flat center, slight edge falloff — Heavypaint-ish.
   const img = ctx.createImageData(size, size);
@@ -98,25 +123,56 @@ function chiselTip(ctx, size) {
   ctx.putImageData(img, 0, 0);
 }
 
-function sprayTip(ctx, size, rng) {
-  // Sparse stochastic speckle for airbrush / splatter.
+function pencilTip(ctx, size, rng) {
+  // Gritty graphite core: soft circular falloff modulated by fine grain
+  // so strokes read as dry pencil at every brush size.
   const img = ctx.createImageData(size, size);
   const data = img.data;
   const half = size / 2;
-  const dots = 340;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - half + 0.5) / half;
+      const dy = (y - half + 0.5) / half;
+      // Slightly oval graphite nib
+      const d = Math.sqrt(dx * dx * 0.9 + dy * dy * 1.15);
+      let a = 0;
+      if (d < 1) {
+        const core = 1 - d * d;
+        const grit = 0.45 + 0.55 * rng();
+        // Grit bites harder near the outer rim, leaving a firmer graphite core
+        const edgeMix = Math.min(1, d * 1.15);
+        a = core * (1 - edgeMix + edgeMix * grit);
+        // Micro-speckle cutouts near the rim
+        if (d > 0.55 && rng() < (d - 0.55) * 1.1) a *= 0.25;
+      }
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(Math.max(0, Math.min(1, a)) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function sprayTip(ctx, size, rng) {
+  // Dense stochastic pastel/chalk speckle inside a soft circular envelope.
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const half = size / 2;
+  const dots = 900;
   for (let n = 0; n < dots; n++) {
     const ang = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * half * 0.95;
+    const rad = Math.sqrt(rng()) * half * 0.94;
     const x = Math.round(half + Math.cos(ang) * rad);
     const y = Math.round(half + Math.sin(ang) * rad);
-    const r = 1 + rng() * 2.2;
-    for (let yy = Math.max(0, y - 2); yy < Math.min(size, y + 3); yy++) {
-      for (let xx = Math.max(0, x - 2); xx < Math.min(size, x + 3); xx++) {
+    const r = 1.4 + rng() * 3.0;
+    const falloff = 1 - (rad / half) * 0.45;
+    for (let yy = Math.max(0, y - 3); yy < Math.min(size, y + 4); yy++) {
+      for (let xx = Math.max(0, x - 3); xx < Math.min(size, x + 4); xx++) {
         const d = Math.hypot(xx - x, yy - y);
         if (d > r) continue;
         const i = (yy * size + xx) * 4;
         data[i] = data[i + 1] = data[i + 2] = 255;
-        data[i + 3] = Math.min(255, data[i + 3] + Math.round((1 - d / r) * 200));
+        data[i + 3] = Math.min(255, data[i + 3] + Math.round((1 - d / r) * 190 * falloff));
       }
     }
   }
@@ -162,20 +218,26 @@ function grainTexture(ctx, size, kind) {
   const freqBase = kind === 'impasto' ? 3 : kind === 'canvas' ? 5 : 7;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const fx = (x / size) * freqBase * grid / grid * freqBase;
-      const fy = (y / size) * freqBase;
-      let v = sample((x / size) * grid * freqBase / freqBase * freqBase, fy) * 0.6
-        + sample((x / size) * grid * 2.7, (y / size) * grid * 2.7) * 0.4;
-      if (kind === 'noise') v = rng(); // pure white noise for airbrush spatter
-      if (kind === 'canvas') {
-        // woven canvas: add horizontal/vertical thread stripes
-        const wx = Math.sin((x / size) * Math.PI * 48) * 0.5 + 0.5;
-        const wy = Math.sin((y / size) * Math.PI * 48) * 0.5 + 0.5;
-        v = v * 0.55 + (wx * wy) * 0.45;
-      }
-      if (kind === 'impasto') {
-        // chunky paint ridges: quantize then sharpen
-        v = Math.abs(Math.sin(v * Math.PI * 3));
+      let v;
+      if (kind === 'paper') {
+        // Fine-tooth drawing paper: crisp pixel grain + subtle paper fiber bumps
+        const fine = rng();
+        const med = sample((x / size) * grid * 6, (y / size) * grid * 6);
+        const coarse = sample((x / size) * grid * 2, (y / size) * grid * 2);
+        v = fine * 0.55 + med * 0.3 + coarse * 0.15;
+      } else if (kind === 'noise') {
+        v = rng(); // pure white noise
+      } else if (kind === 'canvas') {
+        // Woven canvas: thread crosshatch + fine tooth
+        const n = sample((x / size) * grid * freqBase, (y / size) * grid * freqBase);
+        const wx = Math.sin((x / size) * Math.PI * 52) * 0.5 + 0.5;
+        const wy = Math.sin((y / size) * Math.PI * 52) * 0.5 + 0.5;
+        v = n * 0.35 + (wx * 0.5 + wy * 0.5) * 0.35 + rng() * 0.3;
+      } else {
+        // impasto: painterly oil bristle streaks + thick paint ridges
+        const streak = sample((x / size) * grid * 2, (y / size) * grid * 10);
+        const body = sample((x / size) * grid * 3, (y / size) * grid * 3);
+        v = Math.pow(streak * 0.65 + body * 0.35, 0.8);
       }
       const lum = Math.round(Math.max(0, Math.min(1, v)) * 255);
       const i = (y * size + x) * 4;
@@ -206,8 +268,9 @@ export function createProceduralTextures() {
     return tex;
   };
 
-  tips.round = mk(TIP_SIZE, (c, s) => radialTip(c, s, 0.82));
-  tips.soft = mk(TIP_SIZE, (c, s) => radialTip(c, s, 0.05));
+  tips.round = mk(TIP_SIZE, (c, s) => radialTip(c, s, 0.0));
+  tips.soft = mk(TIP_SIZE, (c, s) => softAirbrushTip(c, s));
+  tips.pencil = mk(TIP_SIZE, (c, s) => pencilTip(c, s, mulberry(4321)));
   tips.block = mk(TIP_SIZE, (c, s) => blockTip(c, s));
   tips.chisel = mk(TIP_SIZE, (c, s) => chiselTip(c, s));
   tips.spray = mk(TIP_SIZE, (c, s) => sprayTip(c, s, mulberry(1234)));

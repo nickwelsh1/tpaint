@@ -26,8 +26,8 @@
     /* active tablet area insets — set by JS when constraining UI */
     --active-x: 0px;
     --active-y: 0px;
-    --active-w: 100vw;
-    --active-h: 100dvh;
+    --active-w: 100%;
+    --active-h: 100%;
     --sat: env(safe-area-inset-top, 0px);
     --sab: env(safe-area-inset-bottom, 0px);
     --sal: env(safe-area-inset-left, 0px);

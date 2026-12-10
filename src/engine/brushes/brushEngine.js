@@ -53,10 +53,13 @@ export class BrushEngine {
     this._stampsQueued = 0;
 
     configureBrushShader(this.shader, {
+      tipTexture: this.textures.tips[brush.tip] || this.textures.tips.round,
+      grainTexture: this.textures.grains[brush.grain] || this.textures.grains.paper,
       grainDepth: brush.grainDepth || 0,
       grainScale: brush.grainScale || 1,
       grainSize: this.textures.grainSize,
       useGrain: !!(brush.grain && brush.grain !== 'none' && brush.grainDepth > 0),
+      hardness: brush.hardness ?? 0.7,
     });
 
     this.batcher.reset();
@@ -160,10 +163,13 @@ export class BrushEngine {
     }
 
     // --- color jitter (premultiplied by stamp alpha) ---
-    const alpha = Math.max(0, Math.min(1,
-      (1 - (brush.pressureOpacity ?? 0)) + (brush.pressureOpacity ?? 0) * (p.pressure ?? 0.5),
-    ));
+    const pressureAlpha = (1 - (brush.pressureOpacity ?? 0)) + (brush.pressureOpacity ?? 0) * (p.pressure ?? 0.5);
+    const alpha = Math.max(0, Math.min(1, (brush.opacity ?? 1) * pressureAlpha));
     jitteredColor(this._hsv, brush.jitterH || 0, brush.jitterS || 0, brush.jitterV || 0, this._rng, alpha, this._color);
+
+    if (brush.tip === 'spray' || brush.tip === 'pencil') {
+      angle = this._rng() * TWO_PI;
+    }
 
     // --- velocity bristle fanning ---
     const bristles = brush.bristles | 0;

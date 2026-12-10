@@ -54,23 +54,35 @@ export function iconBtn(iconId, { title = '', onClick = null, cls = '', toggle =
 
 /** Labeled row for panels. */
 export function row(labelText, control) {
-  return el('label', { class: 'tp-row' }, [
+  return el('div', { class: 'tp-row' }, [
     el('span', { class: 'tp-row-label', text: labelText }),
     control,
   ]);
 }
 
+function defaultSliderFormat(v, max, step) {
+  if (max <= 1 && step < 1) return `${Math.round(v * 100)}%`;
+  if (step < 1) return String(Number(v.toFixed(2)));
+  return String(Math.round(v));
+}
+
 /** Range slider with numeric readout. Calls oninput(value). */
-export function slider({ min = 0, max = 100, step = 1, value = 0, oninput, cls = '' }) {
+export function slider({ min = 0, max = 100, step = 1, value = 0, oninput, cls = '', format = null }) {
+  const fmt = format || ((v) => defaultSliderFormat(v, max, step));
   const input = el('input', {
     type: 'range', min, max, step, value,
     class: `tp-range ${cls}`.trim(),
     'data-ui': 'slider',
     role: 'slider',
   });
-  input.addEventListener('input', () => oninput?.(Number(input.value)));
+  const readout = el('span', { class: 'tp-range-val', text: fmt(Number(value)) });
+  input.addEventListener('input', () => {
+    const n = Number(input.value);
+    readout.textContent = fmt(n);
+    oninput?.(n);
+  });
   input.addEventListener('pointerdown', (e) => e.stopPropagation());
-  return input;
+  return el('div', { class: 'tp-range-wrap' }, [input, readout]);
 }
 
 /** Number input. */

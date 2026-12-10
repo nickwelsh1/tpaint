@@ -116,7 +116,7 @@ export function buildLayersPanel(body, ctx) {
       min: 0, max: 1, step: 0.01, value: layer.opacity,
       oninput: (v) => layerManager.setLayerProps(layer.id, { opacity: v }),
     });
-    opa.style.maxWidth = '90px';
+    opa.style.maxWidth = '130px';
     wrap.append(blend, opa);
     return wrap;
   }
