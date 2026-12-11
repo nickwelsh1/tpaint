@@ -184,6 +184,14 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - Desktop/laptop users cannot zoom with the scroll wheel or trackpad pinch (only `+`/`-` keyboard keys).
   - **Fix:** Add a `wheel` listener on `#tpaint-canvas` (`passive: false`): zoom around cursor via `camera.pinchAt(x, y, factor, 0)` (supporting Ctrl+wheel trackpad pinch as well as standard wheel zoom).
 
+- [ ] **Tablet calibration needs real tablet presets, unit conversion, mini-map visualization, rotation, and shortcut bands** (`src/ui/components/tabletCalibration.js`, `src/input/tabletMapper.js`, `src/input/stylusRouter.js`, `src/state/defaults.js`)
+  - **Units:** Active-area width/height inputs should accept either millimetres or inches, with a user-switchable unit toggle. Switching units must auto-convert the current numeric values (store canonical mm internally; display the selected unit).
+  - **Presets:** Add a select for the 12 most common screenless drawing tablets used in 2025/2026 across XP-Pen, Huion, and Wacom. Selecting a preset fills width/height, but users can still override either dimension afterward for different devices or deliberately reduced/custom tablet areas.
+  - **Mini-map:** Replace the current screen-only SVG with a physical-tablet mini-map showing the tablet outline, the mapped device-screen footprint, the active drawing area, tablet rotation, and unused regions. Important case: a tall phone connected to a large rotated tablet may fill tablet height while its width stays proportional to the phone aspect ratio, leaving unused tablet space on the right.
+  - **Rotation:** Support rotating the tablet mapping/orientation (at minimum 0/90/180/270 degrees) so users can physically rotate a large tablet into a comfortable portrait/landscape orientation without breaking proportional mapping.
+  - **Shortcut bands:** If leftover physical tablet space exceeds roughly 10 × 10 mm, let the user configure it as a shortcut band. Divide the band into start/mid/end zones; tapping the pen in a zone triggers a configurable shortcut, while drawing/dragging a line within a zone acts like a slider shortcut (e.g. pen width, pen opacity, colour saturation). Shortcut-band input must be classified in tablet space before screen remapping so it never paints in the drawing area.
+  - **Why:** The existing visualization clamps overflow to the screen rectangle and cannot represent active areas larger than the device view, rotated tablets, or reusable spare tablet area.
+
 - [ ] **Clipping masks are ignored in PNG/JPEG/WebP exports, thumbnails, navigator, and eyedropper** (`src/io/rasterIo.js:9-28`)
   - `compositeFlat()` creates fresh sprites without applying clipping masks (`layer.clipping`).
   - **Impact:** Artwork looks clipped on canvas, but exported images, gallery thumbnails, and eyedropper samples include unclipped overflow pixels.
