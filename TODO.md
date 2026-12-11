@@ -184,7 +184,7 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - Desktop/laptop users cannot zoom with the scroll wheel or trackpad pinch (only `+`/`-` keyboard keys).
   - **Fix:** Add a `wheel` listener on `#tpaint-canvas` (`passive: false`): zoom around cursor via `camera.pinchAt(x, y, factor, 0)` (supporting Ctrl+wheel trackpad pinch as well as standard wheel zoom).
 
-- [ ] **Tablet calibration needs real tablet presets, unit conversion, mini-map visualization, rotation, and shortcut bands** (`src/ui/components/tabletCalibration.js`, `src/input/tabletMapper.js`, `src/input/stylusRouter.js`, `src/state/defaults.js`)
+- [x] **Tablet calibration needs real tablet presets, unit conversion, mini-map visualization, rotation, and shortcut bands** — IMPLEMENTED 2026-12-11: canonical mm storage with inch display conversion, 12 screenless Wacom/Huion/XP-Pen presets, rotation-aware physical mini-map, proportional fit/alignment controls, and spare-edge shortcut bands with configurable tap/slider actions (`src/ui/components/tabletCalibration.js`, `src/input/tabletMapper.js`, `src/input/tabletPresets.js`, `src/input/tabletShortcuts.js`, `src/input/stylusRouter.js`)
   - **Units:** Active-area width/height inputs should accept either millimetres or inches, with a user-switchable unit toggle. Switching units must auto-convert the current numeric values (store canonical mm internally; display the selected unit).
   - **Presets:** Add a select for the 12 most common screenless drawing tablets used in 2025/2026 across XP-Pen, Huion, and Wacom. Selecting a preset fills width/height, but users can still override either dimension afterward for different devices or deliberately reduced/custom tablet areas.
   - **Mini-map:** Replace the current screen-only SVG with a physical-tablet mini-map showing the tablet outline, the mapped device-screen footprint, the active drawing area, tablet rotation, and unused regions. Important case: a tall phone connected to a large rotated tablet may fill tablet height while its width stays proportional to the phone aspect ratio, leaving unused tablet space on the right.
@@ -205,29 +205,29 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - `onImportImage` calls `premultiplyInPlace(pixels)` before `putImageData` (Canvas2D expects straight alpha), then calls `premultiplyInPlace(img.data)` a *second* time after scaling.
   - **Fix:** Remove the first `premultiplyInPlace(pixels)` before `putImageData` (only premultiply once right before `undoManager.writePatch`).
 
-- [ ] **`duplicateLayer` corrupts opacity and produces blank copies of hidden layers** (`src/engine/layerManager.js:184-202`)
+- [x] **`duplicateLayer` corrupts opacity and produces blank copies of hidden layers** — FIXED 2026-12-11: duplication now renders through a neutral unparented stamp sprite, preserving raw pixels regardless of source opacity, visibility, blend mode, or clipping state (`src/engine/layerManager.js`)
   - Rendering `src.sprite` into `copy.texture` applies `src.sprite.alpha`, `src.sprite.visible`, and `src.sprite.blendMode` during the copy, baking opacity twice (`0.5 * 0.5 = 0.25`) and producing empty pixels when `src.visible === false`.
   - **Fix:** Temporarily render `src.sprite` with `visible = true`, `alpha = 1`, `blendMode = 'none'` (or use a dedicated unparented copy sprite).
 
-- [ ] **Cannot rename artworks or rename layers** (`src/ui/components/layersPanel.js:58`, `src/ui/components/galleryDrawer.js:55`)
+- [x] **Cannot rename artworks or rename layers** — FIXED 2026-12-11: inline edit inputs are available from layer rows and gallery artwork cards, with IndexedDB metadata persistence for artwork names (`src/ui/components/layersPanel.js`, `src/ui/components/galleryDrawer.js`, `src/storage/persistence.js`)
   - `layerManager.setLayerProps` supports `name`, and persistence stores `docName`, but there is no UI anywhere to rename a layer or an artwork.
   - **Fix:** Allow double-tap / edit icon on layer name and artwork title to rename inline.
 
-- [ ] **Color Picker workflow gaps** (`src/ui/components/colorPicker.js`, `src/main.js:475-479`)
+- [x] **Color Picker workflow gaps** — FIXED 2026-12-11: compact hex input with validation, live external eyedropper synchronization, and H/S/L channel sliders (`src/ui/components/colorPicker.js`, `src/engine/brushes/colorMath.js`, `src/ui/uiRoot.js`, `src/main.js`)
   - No Hex input field (copy/paste hex codes). If the Color sheet is open while using Alt+click eyedropper, the picker UI stays stale and doesn't update to the sampled color.
   - **Fix (scoped 2026-12-11):** Add a compact hex input + sync the open picker when `setColor()` is called. Recent-colors row, previous-vs-new comparison swatch, and custom swatch saving are OUT (cherry-pick decision).
 
-- [ ] **Desktop HUD ring & Alt/Right-drag brush sizing is dead code** (`src/ui/components/edgeSliders.js:79-91`)
+- [x] **Desktop HUD ring & Alt/Right-drag brush sizing is dead code** — FIXED 2026-12-11: removed the unwired HUD-ring DOM, exports, CSS, and stale Alt/Right-drag references rather than shipping a second hidden sizing gesture (`src/ui/components/edgeSliders.js`, `src/ui/styles/components.css`)
   - `showHud` / `hideHud` and `.tp-hud-ring` are built and mounted but never wired. Either wire Alt+Right-drag (horizontal = size, vertical = opacity) like Photoshop/Krita, or remove the dead DOM/CSS.
 
-- [ ] **Selection additive/subtractive modes aren't exposed** (`src/engine/selection/selectionManager.js:127,145`, `src/main.js:392-416`)
+- [x] **Selection additive/subtractive modes aren't exposed** — FIXED 2026-12-11: rectangle/lasso marquees support Replace/Add/Subtract through a contextual mobile segmented control plus desktop Shift/Alt release modifiers (`src/engine/selection/selectionManager.js`, `src/ui/components/selectionGridBar.js`, `src/input/inputController.js`, `src/main.js`)
   - `selectRect` and `selectLasso` already support `{ additive }`, but `finishMarquee` never passes `shiftKey` (and there is no mobile Add/Replace/Subtract toggle).
 
 ---
 
 ## P4 — Performance, Stability, Memory Leaks & Code Hygiene
 
-- [ ] **Heavy main-thread GPU stalls after every stroke from full-res `gl.readPixels` thumbnailing** (`src/main.js:826-840`)
+- [x] **Heavy main-thread GPU stalls after every stroke from full-res `gl.readPixels` thumbnailing** — FIXED 2026-12-11: thumbnails are dirty-layer scoped and GPU-downscaled into 44×44 readbacks; navigator/gallery preview compositing now uses small GPU targets instead of full-resolution readbacks (`src/main.js`, `src/io/rasterIo.js`)
   - `refreshLayerThumbsSoon()` runs 900ms after every stroke and calls `textureToCanvas` (full-resolution `gl.readPixels` + CPU unpremultiply) for **every layer in the stack**, even unchanged ones. On mobile with 5 layers at 2048×2048, that stalls the main thread reading 80MB+ of pixels.
   - **Fix:** Only refresh the modified layer's thumbnail, and downsample on the GPU into a tiny 44×44 `RenderTexture` before calling `gl.readPixels` (reducing readback by ~2,000×). Do the same GPU downsample for `refreshNavigatorSoon` (112×112).
 
@@ -237,20 +237,20 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - `listArtworks()` (`src/main.js:1131`) creates `URL.createObjectURL(blob)` on every gallery open/refresh and never calls `URL.revokeObjectURL`.
   - `marqueeGraphics` (`src/main.js:368-373`) is never reset when `setupDocument()` calls `ctx.overlayContainer.removeChildren()`, so after switching artworks, **marquee preview stops rendering** because the stale `marqueeGraphics` is no longer in `overlayContainer`! *(Note: functional bug on doc switch — reset `marqueeGraphics = null` in `setupDocument`.)*
 
-- [ ] **No WebGL context-loss recovery** (`src/engine/appContext.js:79-83`)
+- [x] **No WebGL context-loss recovery** — FIXED 2026-12-11: context loss pauses input/rendering/persistence, shows a non-destructive recovery banner, and restores the newest IndexedDB autosave after browser recovery (`src/engine/appContext.js`, `src/main.js`)
   - `tpaint:context-lost` is dispatched on `webglcontextlost`, but nothing listens for it or `webglcontextrestored`. Mobile browsers frequently drop WebGL contexts when backgrounded.
   - **Fix:** Listen for `tpaint:context-lost`, display a non-destructive recovery banner, and reload the persisted artwork from IndexedDB on `webglcontextrestored` (or offer a 1-tap reload).
 
-- [ ] **Invalid nested `<button>` HTML & missing accessibility basics** (`src/ui/components/galleryDrawer.js:52-71`, `src/ui/components/brushPanel.js:51-70`)
+- [x] **Invalid nested `<button>` HTML & missing accessibility basics** — FIXED 2026-12-11: brush preset cards are keyboard-operable `role="button"` containers (gallery cards already were), with `:focus-visible` outlines plus `aria-pressed`/`aria-selected` state on toggles, segmented controls, and tabs (`src/ui/components/brushPanel.js`, `src/ui/styles/components.css`, `src/ui/dom.js`)
   - Gallery cards and brush preset cells nest `<button>` action icons inside an outer `<button>`, which is invalid HTML and causes inconsistent click/focus behavior across browsers.
   - Add `:focus-visible` outlines and `aria-pressed` on toggle buttons.
 
-- [ ] **Code cleanup & bundle follow-ups**
+- [x] **Code cleanup & bundle follow-ups** — FIXED 2026-12-11: duplicate persistence assignments and the dead line-tool icon removed; Pixi environment-extension stubs eliminate unreachable `browserAll`/`webworkerAll` chunks while fflate/ag-psd stay lazy; requested undo/structural/pinch/multitouch e2e coverage is present (`build/vite-plugin-pixi-webgl-only.js`, `tests/e2e/features.mjs`, `tests/e2e/gestures.mjs`)
   - Remove duplicate `persistence.encodeLayer` and `persistence.getDirtyLayers` assignments (`src/main.js:686-703`).
   - Remove dead `line-tool` icon (shift-constrain straight lines DROPPED 2026-12-11, cherry-pick decision).
   - Audit the secondary ~100KB gz Pixi chunk (`browserAll`/`webworkerAll` dynamic imports) noted in `AGENTS.md`.
   - Add E2E coverage for Undo/Redo visual rendering, structural layer undo (delete/merge/reorder + redo + undo again), pinch-cancel stroke discard, and multi-finger tap gestures.
 
-- [ ] **Undo memory pressure on large canvases** (`src/engine/undoManager.js`)
+- [x] **Undo memory pressure on large canvases** — FIXED 2026-12-11: undo/redo pixel payloads are byte-estimated and oldest history evicted beyond a device-memory-derived budget (96–200MiB, default 160MiB), independent of the stroke-count cap (`src/engine/undoManager.js`)
   - A full-screen stroke on a 2048² canvas is ~32MB per undo entry (before+after pixels); 10 entries of big strokes can approach 300MB+ in RAM. Mobile browsers kill tabs well before that.
   - **Fix:** Cap total undo buffer bytes (evict oldest beyond budget, e.g. 150–200MB or a fraction of `navigator.deviceMemory`), independent of the stroke-count cap; consider downscaled or delta compression later.
