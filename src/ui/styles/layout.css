@@ -147,6 +147,48 @@
     transition: opacity 0.22s ease, transform 0.22s ease;
   }
 
+  /* Floating zen exit affordance: intentionally NOT a .tp-widget, so the
+     zen hiding rule above never swallows the only way back out. Hidden
+     entirely outside zen; low-key but present while zen is active. */
+  .tp-zen-exit {
+    position: absolute;
+    right: calc(10px + var(--sar));
+    bottom: calc(12px + var(--sab));
+    z-index: 30;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--tp-surface);
+    color: var(--tp-text);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: none;
+    padding: 0;
+  }
+  .tp-zen-exit .tp-icon {
+    width: 20px;
+    height: 20px;
+  }
+  #ui-stage.zen .tp-zen-exit {
+    display: flex;
+    opacity: 0.45;
+  }
+  #ui-stage.zen .tp-zen-exit:hover,
+  #ui-stage.zen .tp-zen-exit:focus-visible {
+    opacity: 1;
+  }
+
+  /* Space-pan / middle-drag pan affordance on desktop. */
+  #tpaint-canvas.tp-pan-cursor {
+    cursor: grab;
+  }
+  #tpaint-canvas.tp-pan-cursor:active {
+    cursor: grabbing;
+  }
+
   .tp-region {
     position: absolute;
     display: flex;

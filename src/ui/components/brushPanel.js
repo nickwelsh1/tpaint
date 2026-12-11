@@ -1,6 +1,11 @@
 // Brush panel: presets + pinned favorites grid, Tip / Dynamics / Grain tabs.
 import { el, icon, slider, row, toggle, segmented } from '../dom.js';
 
+// Tab selection persists across sheet rebuilds: the sheet refreshes in place
+// when the active brush changes externally (pinned strip / keyboard), and
+// resetting the user's tab mid-inspection would be jarring.
+let lastActiveTab = 'presets';
+
 export function buildBrushPanel(body, ctx) {
   const {
     getBrushes, getActiveBrush, setActiveBrush, updateBrush,
@@ -9,7 +14,7 @@ export function buildBrushPanel(body, ctx) {
 
   const tabs = el('div', { class: 'tp-tabs' });
   const content = el('div');
-  let activeTab = 'presets';
+  let activeTab = lastActiveTab;
 
   const tabDefs = [
     ['presets', 'Presets'],
@@ -29,6 +34,7 @@ export function buildBrushPanel(body, ctx) {
       });
       btn.addEventListener('click', () => {
         activeTab = id;
+        lastActiveTab = id;
         renderTabs();
         renderContent();
       });

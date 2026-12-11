@@ -7,8 +7,17 @@ export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, l
   const drawer = el('div', { class: 'tp-gallery' });
   uiStage.append(drawer);
   let open = false;
+  // thumb object URLs are created per listArtworks() call; revoke the
+  // previous batch before rendering anew or the blob URLs leak forever.
+  let liveThumbUrls = [];
+
+  function revokeThumbs() {
+    for (const url of liveThumbUrls) URL.revokeObjectURL(url);
+    liveThumbUrls = [];
+  }
 
   async function render() {
+    revokeThumbs();
     drawer.textContent = '';
     const head = el('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } }, [
       el('h2', { text: 'Gallery', style: { flex: '1', margin: '0', fontSize: '20px' } }),
@@ -48,7 +57,10 @@ export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, l
     }
     for (const art of artworks.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))) {
       const img = el('img', { alt: art.name });
-      if (art.thumbUrl) img.src = art.thumbUrl;
+      if (art.thumbUrl) {
+        img.src = art.thumbUrl;
+        liveThumbUrls.push(art.thumbUrl);
+      }
       const card = el('button', { class: 'tp-art-card', type: 'button', 'data-ui': 'button' }, [
         img,
         el('div', { class: 'tp-art-meta' }, [

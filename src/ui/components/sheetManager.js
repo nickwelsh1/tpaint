@@ -69,6 +69,20 @@ export class SheetManager {
     this.current = null;
   }
 
+  /**
+   * Rebuild the currently open sheet's body in place (no close/open toggle).
+   * Used when state the sheet displays changes from OUTSIDE the sheet —
+   * e.g. picking a brush from the pinned strip while the brush sheet is open
+   * must refresh the Tip/Dynamics sliders to the new brush's values.
+   */
+  refresh() {
+    if (!this.current) return;
+    const entry = this.sheets.get(this.current);
+    if (!entry) return;
+    entry.body.textContent = '';
+    entry.def.build(entry.body, () => this.close());
+  }
+
   isOpen(id) {
     return this.current === id;
   }

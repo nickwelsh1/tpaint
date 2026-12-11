@@ -4,47 +4,64 @@ Comprehensive audit of tpaint against standard desktop & mobile painting workflo
 
 ---
 
+## Execution Plan (agreed 2026-12-11)
+
+Batches run in dependency order; each is independently shippable and verified (unit + e2e + build) before the next. **Batches 1–2 COMPLETE 2026-12-11** (52 unit + 23 e2e green, build green) — review before starting batch 3.
+
+1. **Input & gestures** — tap-gesture state machine (2/3-finger undo/redo), button-only Zen, pinch/eyedropper stroke-cancel, palm rejection, right-click guard, space-pan, wheel zoom. First because everything else is validated through input.
+2. **Render wiring & undo integrity** — undo/redo/layer re-render + autosave, undo crash fixes, slider/reorder undo flooding, layer-list reversal, listener leaks, marquee reset. Must precede paint work — brush fixes can't be verified while undo/render is unreliable.
+3. **Paint correctness** — wet-preview (deliverable a), brush dirty-rect/tail/first-stamp fixes, eraser independence, brush panel copy-on-write/size sync.
+4. **Selection & fill** — contextual selection bar (absorbs wand tolerance UI + deselect trap + additive modes), flood fill, clear-layer/delete key.
+5. **Symmetry & alchemy** — brush/eraser symmetry with mirror-correct stamp angles, scatter accumulation.
+6. **Mobile UI & tokens** — breakpoint policy via design tokens (not one-off pixel fixes), sheet height/drag, prompts → inline UI, feedback toasts/size ring, icon consistency pass.
+7. **IO & polish** — clipping in exports, PSD fixes, double-premultiply, duplicate-layer fix, renaming, color picker hex input.
+8. **Performance & hardening** — GPU-downscaled thumbnails, context-loss recovery, undo memory cap, e2e expansion, bundle audit.
+
+---
+
 ## P0 — Critical Bugs & Broken Core Workflows
 
 These are active bugs that break basic painting, trap users, lose work, or crash.
 
-- [ ] **Undo / Redo & Layer changes do not trigger canvas re-render** (`src/main.js:169-172`, `src/engine/layerManager.js:22,91`)
+- [x] **Undo / Redo & Layer changes do not trigger canvas re-render** — FIXED 2026-12-11 (batch 2): onChange now calls requestRender + scheduleSave; layerManager.onStackRender wired (`src/main.js:169-172`, `src/engine/layerManager.js:22,91`)
   - `doc.undoManager.onChange` never calls `requestRender()`, and `layerManager.onStackRender` is never wired in `main.js`.
   - **Impact:** Pressing Undo/Redo, toggling layer visibility, changing layer opacity/blend mode, reordering, clipping, duplicating, merging, or deleting layers leaves the canvas visually frozen until the user paints or pans.
   - **Fix:** Call `requestRender()` inside `doc.undoManager.onChange` and wire `layerManager.onStackRender = () => { requestRender(); refreshNavigatorSoon(); }`.
 
-- [ ] **2-finger Undo, 3-finger Redo, and 4-finger Zen tap gestures are completely unreachable** (`src/input/gestureRecognizer.js:112-135`)
+- [x] **2-finger Undo and 3-finger Redo tap gestures are completely unreachable** — FIXED 2026-12-11 (batch 1): sequence-scoped recognizer with outcome-based camera disambiguation; e2e coverage in tests/e2e/gestures.mjs (`src/input/gestureRecognizer.js:112-135`)
   - In `pointerUp`, `const count = this._touches.size` is read right before deleting the lifting pointer, and then checked inside `if (this._touches.size === 0)` for `count >= 2`. When the last finger lifts, `count` can only ever be `1`.
   - **Impact:** All multi-finger tap shortcuts advertised in Help & tooltips are 100% broken on touch devices.
-  - **Fix:** Track `peakTouchCount` and `gestureStartTime` / max movement across the whole multi-touch sequence (from 0 -> N -> 0 fingers), and evaluate tap count against `peakTouchCount` when `_touches.size === 0`.
+  - **Fix:** Track `peakTouchCount` and `gestureStartTime` / max movement across the whole multi-touch sequence (from 0 -> N -> 0 fingers), and evaluate tap count against `peakTouchCount` when `_touches.size === 0`. Use a sequence-scoped state machine (`undecided` -> `camera-gesture` once movement/pinch-distance/time thresholds are crossed, or `tap` if all fingers lift while still undecided) so taps and pinch/zoom can never both fire on the same input.
+  - **Scope note:** Zen mode is intentionally NOT part of this fix — the 4-finger Zen tap is dropped entirely (see next item).
 
-- [ ] **Mobile Zen Mode permanently traps touch users** (`src/ui/styles/layout.css:141-145`, `src/ui/uiRoot.js:225-230`)
-  - `#ui-stage.zen .tp-widget` sets `pointer-events: none` on all widgets including the Zen button. With 4-finger tap broken (and often intercepted by Android/iPadOS system gestures anyway), mobile users cannot exit Zen mode without reloading.
-  - **Fix:** Keep a subtle, low-opacity floating exit pill/corner button visible (or tap-to-reveal) during Zen mode, matching Procreate/IbisPaint fullscreen behavior.
+- [x] **Zen Mode: drop the 4-finger tap gesture entirely; make the on-screen button the sole toggle** — FIXED 2026-12-11 (batch 1): 4-finger branch removed, floating .tp-zen-exit button exempt from zen hiding (`src/ui/styles/layout.css:141-145`, `src/ui/uiRoot.js:225-230`, `src/input/gestureRecognizer.js:132`, `src/ui/components/helpPanel.js`, `src/ui/components/topPill.js`)
+  - 4-finger tap is both broken (same gesture bug above) and unreliable by design — iPadOS reserves 4/5-finger system gestures (app switcher/home) and Android OEMs capture 3-4 finger gestures for screenshots, so it can never be a dependable primary control.
+  - **Current trap:** `#ui-stage.zen .tp-widget` sets `pointer-events: none` on all widgets including the Zen button itself, so once Zen is active on touch there is no way out without reloading.
+  - **Fix:** Remove `onZen` / the 4-finger tap branch from `gestureRecognizer` and all Help/tooltip references to it. Make Zen strictly button-driven: keep a subtle, low-opacity floating exit button visible and clickable while Zen is active (exempt it from the `.zen` fade/`pointer-events: none` rule), positioned so it never covers the canvas center — matching Procreate/IbisPaint fullscreen behavior.
 
-- [ ] **Cancelled strokes on 2-finger pinch still bake onto the canvas** (`src/input/inputController.js:57-65`, `src/main.js:319-350`)
+- [x] **Cancelled strokes on 2-finger pinch still bake onto the canvas** — FIXED 2026-12-11 (batch 1): discardActiveStroke() clears wet buffer + ends undo capture; verified by e2e (`src/input/inputController.js:57-65`, `src/main.js:319-350`)
   - Putting a second finger down emits `onStrokeEnd({ cancelled: true })`, but `strokeEnd` ignores `cancelled` and flushes + bakes the accidental 1-finger stroke anyway.
   - **Impact:** Nearly every real-world pinch-to-zoom on mobile paints a stray dot/line before zooming.
   - **Fix:** When `cancelled` is true in `strokeEnd`, discard the wet buffer (`bakePipeline.clearWet()`), reset `brushEngine`/`alchemyEngine` and `undoManager.endStrokeCapture()`, hide `wetSprite`, and return without baking.
 
-- [ ] **Touch long-press Eyedropper paints a stray dot onto the canvas** (`src/input/inputController.js:90-92`, `src/input/gestureRecognizer.js:142-149`, `src/main.js:541-545`)
+- [x] **Touch long-press Eyedropper paints a stray dot onto the canvas** — FIXED 2026-12-11 (batch 1): eyedropper interrupt discards active stroke. NOTE: color-sampling loupe/ring still open (tracked in P2 feedback item) (`src/input/inputController.js:90-92`, `src/input/gestureRecognizer.js:142-149`, `src/main.js:541-545`)
   - Single-finger `pointerdown` immediately stamps onto the wet layer; holding 480ms triggers `onEyedropper`, and lifting still calls `strokeEnd` and bakes the dot.
   - **Fix:** When `onEyedropper` fires, cancel the active wet stroke (same discard path as pinch-cancel) and suppress baking on `pointerup`. Add a visible color-sampling loupe/ring above the finger so users can see the exact sampled color.
 
-- [ ] **Layers list renders upside down (double-reversal bug)** (`src/ui/components/layersPanel.js:15-18`, `src/ui/styles/components.css:451-456`)
+- [x] **Layers list renders upside down (double-reversal bug)** — FIXED 2026-12-11 (batch 2): column-reverse removed (`src/ui/components/layersPanel.js:15-18`, `src/ui/styles/components.css:451-456`)
   - `layersPanel.js` iterates `layers` in reverse (`length - 1` down to `0`) so the top layer is appended first, then `.tp-layer-list` applies `flex-direction: column-reverse`, reversing it back so **Layer 1 (bottom) appears at the top**.
   - **Impact:** Backwards from every painting app (Photoshop, Procreate, Krita, IbisPaint) and inverts the drag-to-reorder math (`startIndex - rows` moves layers opposite to finger direction).
   - **Fix:** Change `.tp-layer-list` to `flex-direction: column`.
 
-- [ ] **Undo -> Redo -> Undo on Layer Delete or Merge crashes the app** (`src/engine/undoManager.js:252-266`)
+- [x] **Undo -> Redo -> Undo on Layer Delete or Merge crashes the app** — FIXED 2026-12-11 (batch 2): inverse entries re-capture live pixels+meta, layer-add redo preserves full meta; e2e bounce test added (`src/engine/undoManager.js:252-266`)
   - Redoing `layer-delete-inverse` or `layer-merge-inverse` pushes an entry with `snapshot: null, pixels: null, noRestore: true`. Undoing again passes `null` to `insertRestoredLayer(snapshot, ...)` and throws `TypeError: Cannot read properties of null (reading 'name')`.
   - **Fix:** Re-capture layer metadata and pixels (or retain the original snapshot/pixels) when converting inverse entries back to undo entries. Also preserve full layer metadata (`name`, `opacity`, `blendMode`, `alphaLock`, `clipping`) on `layer-add-inverse` so redoing a duplicated layer doesn't strip its properties.
 
-- [ ] **Dragging Layer Opacity slider destroys the entire Undo history** (`src/ui/components/layersPanel.js:115-118`)
+- [x] **Dragging Layer Opacity slider destroys the entire Undo history** — FIXED 2026-12-11 (batch 2): 1s-window coalescing in undoManager.recordStructure for opacity-only props + reorder drags (`src/ui/components/layersPanel.js:115-118`)
   - Every `input` tick during a slider drag calls `setLayerProps` with `recordUndo: true`, pushing 30–60 entries and evicting the entire 10-step undo stack. Same issue for `reorderLayer` firing on every row crossed (`layersPanel.js:88`).
   - **Fix:** Apply live preview with `{ recordUndo: false }` during `input`/drag, and commit a single undo entry (`before` -> `after`) on `change`/`pointerup`.
 
-- [ ] **Undo/Redo and Layer structural edits never trigger autosave** (`src/main.js:169-172`, `src/ui/components/layersPanel.js`)
+- [x] **Undo/Redo and Layer structural edits never trigger autosave** — FIXED 2026-12-11 (batch 2): scheduleSave on onChange; persistence flush now encodes ALL dirty layers (queued-id filter dropped pixel writes) (`src/main.js:169-172`, `src/ui/components/layersPanel.js`)
   - Only `strokeEnd` and `fillActiveLayer` call `persistence.scheduleSave(...)`. Undoing strokes or adding/deleting/reordering/merging/toggling layers is silently lost on page reload.
   - **Fix:** Schedule persistence saves on undo/redo and on all `LayerManager` structural/property mutations.
 
@@ -61,12 +78,11 @@ Core painting/editing behavior that does not match how artists expect tools to w
 - [ ] **Live stroke preview (`wetSprite`) ignores layer z-order, blend mode, opacity, clipping, alpha lock, and selection** (`src/engine/bakePipeline.js:87-91`, `src/main.js:293-296`)
   - `wetSprite` is permanently appended at the top of `layersContainer` with `alpha: 1` and `blendMode: 'normal'` (or `'erase'`).
   - **Impact:** Painting on a lower layer draws *over* upper layers until release; erasing visually erases through *all* layers until release; painting inside a selection or with Alpha Lock spills outside until release; painting on a 30% Multiply layer previews at 100% Normal then jumps on release.
-  - **Fix:** Position `wetSprite` immediately above the active layer, match active layer `opacity` and `blendMode` (for normal strokes), and mask live preview by selection / alpha lock (or composite active layer + wet via a lightweight preview pass). Block or warn when attempting to paint on a hidden layer.
+  - **Fix (split into two deliverables):** (a) Position `wetSprite` immediately above the active layer and match active layer `opacity`/`blendMode` for paint strokes, mask by selection/alpha lock, block or warn when painting on a hidden layer — cheap, big win. (b) Correct *eraser* preview (erase only the active layer while layers above stay intact) is impossible with a single sprite and needs a lightweight composite preview pass — follow-up, do not block (a) on it.
 
-- [ ] **Opacity slider behaves like Flow (accumulates to 100% in one stroke)** (`src/engine/brushes/brushEngine.js:166-168`, `src/main.js:229,296`)
-  - Per-stamp alpha is multiplied by `sliderOpacity` and blended onto `wetTexture` (`clear: false`), so overlapping stamps at `spacing: 0.08` build up to near-100% opacity even when the Opacity slider is set to 25%.
-  - **Expected (Procreate / Photoshop / Krita / IbisPaint):** **Opacity** caps the maximum opacity of the entire stroke (applied to `wetSprite.alpha` and during `bake()`), while per-stamp buildup is **Flow**.
-  - **Fix:** Apply stroke opacity at the wet-buffer composite/bake boundary (and let `pressureOpacity` / brush flow control per-stamp buildup).
+- [x] ~~**Opacity slider behaves like Flow (accumulates to 100% in one stroke)**~~ — **DECIDED: flow-like buildup is intended behavior, no pipeline change** (user decision 2026-12-11)
+  - Per-stamp alpha multiplied by `sliderOpacity` accumulating in `wetTexture` stays as-is (Heavypaint-style flow). Remaining polish only:
+  - [ ] Clarify semantics in UI: rename the edge slider label/help text (or brush panel docs) so users understand opacity builds up within a stroke rather than capping it.
 
 - [ ] **Fill tool is a full-canvas flat fill, not a Paint Bucket (flood fill)** (`src/main.js:432-454`)
   - Tapping the canvas with the Fill (`G`) tool fills the entire canvas (or active selection) regardless of existing linework/colors, even though `floodFill()` already exists in `src/engine/selection/magicWand.js`.
@@ -95,15 +111,15 @@ Core painting/editing behavior that does not match how artists expect tools to w
   - `scatterShapes` calls `Math.random` on every `render()` frame (strobing all shapes) and slices `pts.slice(-40)` (making earlier shapes vanish mid-stroke). `arc` shapes are silently skipped in `tessellateScatter`. `MAX_VERTS = 4096` silently clips long strokes or high-axis kaleidoscope strokes. Alchemy also ignores the Size and Opacity edge sliders (`alchemyEngine.js:113`).
   - **Fix:** Generate scatter shapes incrementally per new point with a seeded RNG and accumulate them (or bake incrementally into `wetTexture`), honor `sliderOpacity` and `sliderSizePx`, and remove or implement `arc`.
 
-- [ ] **Grid Snap teleports between intersections instead of snapping along grid lines** (`src/engine/grid/gridSnap.js:19-57`)
+- [ ] **Grid Snap teleports between intersections; perspective snap ignores twoPoint/vp2** (`src/engine/grid/gridSnap.js:19-57`)
   - Snapping every sample to the nearest 64px intersection turns freehand drawing into jagged staircase jumps between dots, and `snapPerspective` ignores `twoPoint`/`vp2` (which also has no UI to move vanishing points).
-  - **Expected (Procreate Drawing Assist / Sketchbook):** Lock strokes to the nearest grid *line* / axis (horizontal, vertical, 30°/60° iso, or ray toward VP1/VP2) once stroke direction is established.
+  - **Fix (descoped 2026-12-11):** Fix the `twoPoint`/`vp2` dead path and add VP repositioning UI. Full stroke-direction line-locking (Procreate Drawing Assist style) is intentionally OUT — high UX risk of over-snapping for a niche feature; revisit only if users ask.
 
 - [ ] **Delete/Backspace key is an empty stub; no Clear Layer or Clear Selection action** (`src/main.js:585-589`, `src/ui/components/layersPanel.js:134-155`)
   - Pressing Delete/Backspace does nothing (`// delete key = clear active layer content selection-safe`), and Layers panel has no Clear Layer button (even though `layerManager.clearLayer` exists, and itself lacks undo capture).
   - **Fix:** Wire Delete/Backspace and a Clear button in Layers panel to erase within the active selection (or full layer if no selection) through the undo-tracked bake pipeline.
 
-- [ ] **Palm rejection setting is a no-op** (`src/state/defaults.js:161`, `src/ui/components/layoutSettings.js:163-166`, `src/input/inputController.js`)
+- [x] **Palm rejection setting is a no-op** — FIXED 2026-12-11 (batch 1): pen-seen session + setting blocks single-finger paint, gestures unaffected (`src/state/defaults.js:161`, `src/ui/components/layoutSettings.js:163-166`, `src/input/inputController.js`)
   - The toggle is stored in settings, but `InputController` never reads it. On iPad / Galaxy Tab / Surface with a stylus, resting a palm on the screen draws strokes.
   - **Fix:** When `palmRejection` is enabled and a `pen` event has been seen (or stylus-only draw mode is active), ignore single-finger `touch` drawing while keeping 2+ finger pan/zoom/rotate/undo gestures active.
 
@@ -115,9 +131,7 @@ Core painting/editing behavior that does not match how artists expect tools to w
   - `_onDown` does not check `e.button === 0` for mouse pointers. Right-clicking (or middle-click panning habit from Krita/Blender) draws a stroke.
   - **Fix:** Only start strokes on primary button (`e.button === 0`); optionally map middle-click drag to canvas pan.
 
-- [ ] **No paper/background color — blank canvases start as dark checkerboard** (`src/engine/appContext.js:63-76`, `src/engine/layerManager.js:60-68`)
-  - Starting on a dark gray checkerboard makes dark pencils/ink nearly invisible until the user manually creates and fills a white layer.
-  - **Expected (Procreate / IbisPaint / Krita / Heavypaint):** Provide a toggleable Background/Paper color layer (default white or warm light gray, with checkerboard when hidden for transparent PNG work).
+- [x] ~~**No paper/background color**~~ — **DROPPED 2026-12-11** (user cherry-pick: out of scope). Dark checkerboard start stays; users fill a base layer manually.
 
 ---
 
@@ -135,9 +149,8 @@ Ergonomics, touch interaction, and responsive layout issues on phones and tablet
   - `sheetManager.js` checks `if (dy > 60)` on `makeDraggable`'s *per-frame* delta instead of cumulative drag distance, so normal downward drags never close the sheet.
   - **Fix:** Increase mobile sheet `max-height` to `50dvh`–`55dvh` (or compact the SV box aspect ratio on small screens), and track cumulative `totalDy` in `sheetManager.js` (with live translateY feedback and snap-back/close on release).
 
-- [ ] **No tap-outside-to-dismiss on sheets** (`src/ui/components/sheetManager.js`)
-  - Tapping the canvas to start painting while a sheet (Brush, Color, Layers) is open leaves the sheet covering the bottom/side of the canvas.
-  - **Expected (Procreate / IbisPaint):** Auto-close open sheets when the user starts a canvas stroke (unless pinned/floating on desktop).
+- [x] ~~**No tap-outside-to-dismiss on sheets**~~ — **DECIDED: sheets stay open while painting, Procreate-style** (user decision 2026-12-11). Artists tweak brush settings while test-painting behind the panel; auto-closing would fight them.
+  - Remaining real-estate problem is handled by the sheet-size fix above (compact sheets on small screens), NOT by auto-dismiss. No work needed here.
 
 - [ ] **Replace jarring native `prompt()` / `confirm()` dialogs with inline UI** (`src/ui/components/galleryDrawer.js:31-32,65`, `src/ui/components/brushPanel.js:85`, `src/ui/components/layoutSettings.js:70`)
   - Custom canvas creation fires two sequential browser `prompt()` popups with no `canvasCap` validation (entering e.g. `10000` crashes WebGL). Native dialogs feel broken in installed PWAs and can be blocked in mobile WebViews.
@@ -163,11 +176,11 @@ Ergonomics, touch interaction, and responsive layout issues on phones and tablet
 
 Features expected by desktop/tablet artists and export fidelity issues.
 
-- [ ] **Spacebar + drag to pan canvas is advertised in Help but not implemented** (`src/main.js:590`, `src/ui/components/helpPanel.js:51`)
+- [x] **Spacebar + drag to pan canvas is advertised in Help but not implemented** — FIXED 2026-12-11 (batch 1): setSpacePan wired, grab/grabbing cursor, middle-mouse drag pans too (`src/main.js:590`, `src/ui/components/helpPanel.js:51`)
   - `keys.onSpacePan = () => {}` is a no-op; holding Space and dragging paints instead of panning.
   - **Fix:** Wire Spacebar hold in `InputController` to pan via `camera.panBy(dx, dy)` and show a grab/grabbing cursor.
 
-- [ ] **Mouse scroll-wheel zoom & trackpad pinch-zoom are missing** (`src/input/inputController.js`)
+- [x] **Mouse scroll-wheel zoom & trackpad pinch-zoom are missing** — FIXED 2026-12-11 (batch 1): wheel listener zooms at cursor, ctrl+wheel faster for trackpads (`src/input/inputController.js`)
   - Desktop/laptop users cannot zoom with the scroll wheel or trackpad pinch (only `+`/`-` keyboard keys).
   - **Fix:** Add a `wheel` listener on `#tpaint-canvas` (`passive: false`): zoom around cursor via `camera.pinchAt(x, y, factor, 0)` (supporting Ctrl+wheel trackpad pinch as well as standard wheel zoom).
 
@@ -193,9 +206,8 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - **Fix:** Allow double-tap / edit icon on layer name and artwork title to rename inline.
 
 - [ ] **Color Picker workflow gaps** (`src/ui/components/colorPicker.js`, `src/main.js:475-479`)
-  - No Hex input field (copy/paste hex codes), no recent colors strip, no previous-vs-new color swatch comparison, and no way to save custom swatches.
-  - If the Color sheet is open while using Alt+click eyedropper, the picker UI stays stale and doesn't update to the sampled color.
-  - **Fix:** Sync open color picker when `setColor()` is called; add a compact hex input, recent colors row, and "+" add-swatch button.
+  - No Hex input field (copy/paste hex codes). If the Color sheet is open while using Alt+click eyedropper, the picker UI stays stale and doesn't update to the sampled color.
+  - **Fix (scoped 2026-12-11):** Add a compact hex input + sync the open picker when `setColor()` is called. Recent-colors row, previous-vs-new comparison swatch, and custom swatch saving are OUT (cherry-pick decision).
 
 - [ ] **Desktop HUD ring & Alt/Right-drag brush sizing is dead code** (`src/ui/components/edgeSliders.js:79-91`)
   - `showHud` / `hideHud` and `.tp-hud-ring` are built and mounted but never wired. Either wire Alt+Right-drag (horizontal = size, vertical = opacity) like Photoshop/Krita, or remove the dead DOM/CSS.
@@ -211,7 +223,7 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - `refreshLayerThumbsSoon()` runs 900ms after every stroke and calls `textureToCanvas` (full-resolution `gl.readPixels` + CPU unpremultiply) for **every layer in the stack**, even unchanged ones. On mobile with 5 layers at 2048×2048, that stalls the main thread reading 80MB+ of pixels.
   - **Fix:** Only refresh the modified layer's thumbnail, and downsample on the GPU into a tiny 44×44 `RenderTexture` before calling `gl.readPixels` (reducing readback by ~2,000×). Do the same GPU downsample for `refreshNavigatorSoon` (112×112).
 
-- [ ] **Event listener, DOM node, and ObjectURL memory leaks**
+- [x] **Event listener, DOM node, and ObjectURL memory leaks** — FIXED 2026-12-11 (batch 2): pivot destroy() per document, colorPicker self-cleaning drag listeners, gallery thumb URLs revoked per render, marqueeGraphics+selectDrag reset in setupDocument
   - `createPivotGizmo()` (`src/main.js:147,178-216`) appends a new DOM element and registers two `window` listeners on every `setupDocument()` call without cleaning up the previous document's gizmo/listeners.
   - `colorPicker.js` (`src/ui/components/colorPicker.js:115-119`) registers 6 `window` pointer listeners every time the Color sheet opens and never removes them on close.
   - `listArtworks()` (`src/main.js:1131`) creates `URL.createObjectURL(blob)` on every gallery open/refresh and never calls `URL.revokeObjectURL`.
@@ -227,6 +239,10 @@ Features expected by desktop/tablet artists and export fidelity issues.
 
 - [ ] **Code cleanup & bundle follow-ups**
   - Remove duplicate `persistence.encodeLayer` and `persistence.getDirtyLayers` assignments (`src/main.js:686-703`).
-  - Remove dead `line-tool` icon/comment or implement Shift-click straight-line brush mode.
+  - Remove dead `line-tool` icon (shift-constrain straight lines DROPPED 2026-12-11, cherry-pick decision).
   - Audit the secondary ~100KB gz Pixi chunk (`browserAll`/`webworkerAll` dynamic imports) noted in `AGENTS.md`.
   - Add E2E coverage for Undo/Redo visual rendering, structural layer undo (delete/merge/reorder + redo + undo again), pinch-cancel stroke discard, and multi-finger tap gestures.
+
+- [ ] **Undo memory pressure on large canvases** (`src/engine/undoManager.js`)
+  - A full-screen stroke on a 2048² canvas is ~32MB per undo entry (before+after pixels); 10 entries of big strokes can approach 300MB+ in RAM. Mobile browsers kill tabs well before that.
+  - **Fix:** Cap total undo buffer bytes (evict oldest beyond budget, e.g. 150–200MB or a fraction of `navigator.deviceMemory`), independent of the stroke-count cap; consider downscaled or delta compression later.

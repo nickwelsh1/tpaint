@@ -49,6 +49,7 @@ const SECTIONS = [
       { icon: 'fit-screen', name: 'Zoom out', desc: 'Zoom out of canvas center', key: '-' },
       { icon: 'sliders', name: 'Brush size', desc: 'Decrease or increase brush size', key: '[ / ]' },
       { icon: 'pan-hand', name: 'Pan canvas', desc: 'Hold and drag to move view', key: 'Space' },
+      { icon: 'plus', name: 'Scroll zoom', desc: 'Zoom at cursor with wheel or trackpad', key: 'Wheel' },
       { icon: 'close', name: 'Close panel', desc: 'Dismiss active side panel', key: 'Esc' },
     ],
   },
@@ -75,7 +76,7 @@ export function buildHelpPanel(body) {
     el('div', { class: 'tp-section-label', text: 'Touch Gestures' }),
     el('p', {
       style: { color: 'var(--tp-text-dim)', fontSize: '12px', lineHeight: '1.6', margin: '0 0 8px' },
-      text: 'Pinch to zoom/rotate · 2-finger tap undo · 3-finger tap redo · 4-finger tap zen mode.',
+      text: 'Pinch to zoom/rotate · 2-finger tap undo · 3-finger tap redo.',
     }),
   );
 }

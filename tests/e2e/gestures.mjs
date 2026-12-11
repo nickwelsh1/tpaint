@@ -14,8 +14,10 @@ async function waitReady(page) {
 }
 
 // Fire synthetic pointer events through the real DOM pipeline.
+// Frames may include { wait: ms } entries which delay dispatch in real time
+// (needed because tap-vs-pinch disambiguation is time-based).
 async function twoFingerGesture(page, frames) {
-  await page.evaluate((frames) => {
+  await page.evaluate(async (frames) => {
     const canvas = document.querySelector('canvas#tpaint-canvas');
     const fire = (type, id, x, y) => {
       const e = new PointerEvent(type, {
@@ -25,12 +27,36 @@ async function twoFingerGesture(page, frames) {
       canvas.dispatchEvent(e);
     };
     for (const f of frames) {
+      if (f.wait) {
+        await new Promise((r) => setTimeout(r, f.wait));
+        continue;
+      }
       if (f.type === 'down') fire('pointerdown', f.id, f.x, f.y);
       else if (f.type === 'move') fire('pointermove', f.id, f.x, f.y);
       else fire('pointerup', f.id, f.x, f.y);
     }
   }, frames);
   await page.waitForTimeout(120);
+}
+
+// Count undo/redo invocations reaching the undo manager.
+async function spyOnUndoRedo(page) {
+  await page.evaluate(() => {
+    const um = window.__tpaint.getDoc().undoManager;
+    window.__undoCalls = 0;
+    window.__redoCalls = 0;
+    if (!um.__spied) {
+      const origUndo = um.undo.bind(um);
+      const origRedo = um.redo.bind(um);
+      um.undo = () => { window.__undoCalls++; return origUndo(); };
+      um.redo = () => { window.__redoCalls++; return origRedo(); };
+      um.__spied = true;
+    }
+  });
+}
+
+async function undoRedoCounts(page) {
+  return page.evaluate(() => ({ undo: window.__undoCalls, redo: window.__redoCalls }));
 }
 
 function panFrames() {
@@ -159,6 +185,124 @@ test('pinch zoom near view width snap-fits exactly on release', async ({ page })
   }
   if (Math.abs(result.minX - 1) > 1.5) {
     throw new Error(`edges not flush/centered after snap: minX ${result.minX}`);
+  }
+});
+
+test('quick 2-finger tap fires undo', async ({ page }) => {
+  await waitReady(page);
+  await spyOnUndoRedo(page);
+  // fingers land close together and lift quickly with no movement
+  await twoFingerGesture(page, [
+    { type: 'down', id: 1, x: 150, y: 400 },
+    { type: 'down', id: 2, x: 220, y: 404 },
+    { type: 'up', id: 1, x: 150, y: 400 },
+    { type: 'up', id: 2, x: 220, y: 404 },
+  ]);
+  const { undo } = await undoRedoCounts(page);
+  if (undo !== 1) throw new Error(`expected 1 undo call, got ${undo}`);
+});
+
+test('slow 2-finger hold does NOT fire undo', async ({ page }) => {
+  await waitReady(page);
+  await spyOnUndoRedo(page);
+  await twoFingerGesture(page, [
+    { type: 'down', id: 1, x: 150, y: 400 },
+    { type: 'down', id: 2, x: 220, y: 404 },
+    { wait: 600 },
+    { type: 'up', id: 1, x: 150, y: 400 },
+    { type: 'up', id: 2, x: 220, y: 404 },
+  ]);
+  const { undo } = await undoRedoCounts(page);
+  if (undo !== 0) throw new Error(`held fingers fired undo (${undo} calls)`);
+});
+
+test('small quick pinch does NOT fire undo', async ({ page }) => {
+  await waitReady(page);
+  await spyOnUndoRedo(page);
+  // fingers move toward each other 15px each = 30px pinch distance change:
+  // intentional micro-zoom must never read as a tap even when fast
+  const frames = [
+    { type: 'down', id: 1, x: 150, y: 400 },
+    { type: 'down', id: 2, x: 250, y: 400 },
+  ];
+  for (let i = 1; i <= 5; i++) {
+    frames.push({ type: 'move', id: 1, x: 150 + i * 3, y: 400 });
+    frames.push({ type: 'move', id: 2, x: 250 - i * 3, y: 400 });
+  }
+  frames.push({ type: 'up', id: 1 }, { type: 'up', id: 2 });
+  await twoFingerGesture(page, frames);
+  const { undo } = await undoRedoCounts(page);
+  if (undo !== 0) throw new Error(`micro-pinch fired undo (${undo} calls)`);
+});
+
+test('quick 3-finger tap fires redo', async ({ page }) => {
+  await waitReady(page);
+  await spyOnUndoRedo(page);
+  await twoFingerGesture(page, [
+    { type: 'down', id: 1, x: 150, y: 400 },
+    { type: 'down', id: 2, x: 220, y: 404 },
+    { type: 'down', id: 3, x: 290, y: 400 },
+    { type: 'up', id: 1, x: 150, y: 400 },
+    { type: 'up', id: 2, x: 220, y: 404 },
+    { type: 'up', id: 3, x: 290, y: 400 },
+  ]);
+  const { redo } = await undoRedoCounts(page);
+  if (redo !== 1) throw new Error(`expected 1 redo call, got ${redo}`);
+});
+
+test('late-joining second finger (draw-then-touch) does NOT fire undo', async ({ page }) => {
+  await waitReady(page);
+  await spyOnUndoRedo(page);
+  // finger 1 draws alone for 400ms, finger 2 joins (pinch-cancel), both lift
+  // quickly: stagger exceeds TAP_MAX_STAGGER so no undo may fire
+  await twoFingerGesture(page, [
+    { type: 'down', id: 1, x: 120, y: 400 },
+    { type: 'move', id: 1, x: 140, y: 402 },
+    { wait: 450 },
+    { type: 'down', id: 2, x: 240, y: 404 },
+    { type: 'up', id: 1, x: 140, y: 402 },
+    { type: 'up', id: 2, x: 240, y: 404 },
+  ]);
+  const { undo } = await undoRedoCounts(page);
+  if (undo !== 0) throw new Error(`late-join sequence fired undo (${undo} calls)`);
+});
+
+test('pinch-cancel discards the in-progress stroke (no stray bake)', async ({ page }) => {
+  await waitReady(page);
+  const before = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  // finger 1 draws across the canvas center, finger 2 lands mid-stroke,
+  // both lift: the partial stroke must be discarded, not baked
+  const frames = [
+    { type: 'down', id: 1, x: 60, y: 420 },
+  ];
+  for (let i = 1; i <= 6; i++) {
+    frames.push({ type: 'move', id: 1, x: 60 + i * 30, y: 420 });
+  }
+  frames.push({ type: 'down', id: 2, x: 300, y: 500 });
+  frames.push({ type: 'up', id: 1 }, { type: 'up', id: 2 });
+  await twoFingerGesture(page, frames);
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  if (after !== before) {
+    throw new Error(`cancelled stroke baked pixels: probe ${before} -> ${after}`);
+  }
+});
+
+test('normal one-finger stroke still bakes (control for cancel test)', async ({ page }) => {
+  await waitReady(page);
+  const before = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  const frames = [
+    { type: 'down', id: 1, x: 60, y: 420 },
+  ];
+  for (let i = 1; i <= 6; i++) {
+    frames.push({ type: 'move', id: 1, x: 60 + i * 30, y: 420 });
+  }
+  frames.push({ type: 'up', id: 1 });
+  await twoFingerGesture(page, frames);
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  if (after <= before) {
+    throw new Error(`normal stroke did not bake: probe ${before} -> ${after}`);
   }
 });
 

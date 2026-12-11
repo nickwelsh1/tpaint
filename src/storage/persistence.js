@@ -105,9 +105,12 @@ export class Persistence {
           }
         }
         if (this.encodeLayer && this.getDirtyLayers) {
+          // Save ALL dirty layers whenever any save for this artwork runs.
+          // Undo/redo pixel writes and structural ops mark layers dirty
+          // without a specific layerId in the save queue — filtering by
+          // queued ids here would silently drop those pixel writes forever.
           const layers = this.getDirtyLayers(artworkId);
           for (const layer of layers) {
-            if (!items.has(layer.id)) continue;
             const blob = await this.encodeLayer(artworkId, layer);
             if (blob) {
               await idbSet(layerKey(artworkId, layer.id), blob);

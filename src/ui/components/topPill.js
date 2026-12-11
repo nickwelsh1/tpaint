@@ -12,7 +12,7 @@ export function createTopPill({ onGallery, onUndo, onRedo, onFit, onFlipView, on
     redoBtn,
     iconBtn('fit-screen', { title: 'Fit to screen (F)', onClick: () => onFit?.() }),
     flipBtn,
-    iconBtn('zen', { title: 'Zen mode (4-finger tap / Z)', onClick: () => onZen?.() }),
+    iconBtn('zen', { title: 'Zen mode (Z)', onClick: () => onZen?.() }),
   ]);
 
   return {

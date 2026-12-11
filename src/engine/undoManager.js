@@ -10,6 +10,7 @@
 // and drawn back with blendMode 'none' (blending disabled = exact overwrite).
 import { Sprite, Texture, BufferImageSource, Container } from 'pixi.js';
 import { emptyRect, expandToInclude, clampRect, isEmpty, rectByteSize } from './dirtyRect.js';
+import { serializeLayerMeta } from './layerManager.js';
 
 export class UndoManager {
   /**
@@ -93,7 +94,42 @@ export class UndoManager {
   // ------------------------------------------------------------ structural
 
   recordStructure(entry) {
+    entry._t = performance.now();
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (top && this._tryCoalesce(top, entry)) {
+      this._notify();
+      return;
+    }
     this._push(entry);
+  }
+
+  /**
+   * Continuous adjustments (opacity slider drags, layer reorder drags) fire
+   * one structural op per pointermove — without coalescing a single drag
+   * fills the entire undo stack and wipes real history. Merging keeps the
+   * FIRST before-state and the latest after-state within a time window, so
+   * one undo step reverts the whole gesture. Only continuous-valued ops are
+   * eligible; discrete toggles (visibility etc.) must never coalesce because
+   * an even number of rapid toggles would collapse into a no-op entry.
+   */
+  _tryCoalesce(top, entry) {
+    if (entry._t - (top._t || 0) > 1000) return false;
+    if (top.type !== entry.type || top.layerId !== entry.layerId) return false;
+    if (entry.type === 'layer-props') {
+      const changed = changedMetaKeys(entry.before, entry.after);
+      if (changed.length !== 1 || changed[0] !== 'opacity') return false;
+      const topChanged = changedMetaKeys(top.before, top.after);
+      if (topChanged.length !== 1 || topChanged[0] !== 'opacity') return false;
+      top.after = entry.after;
+      top._t = entry._t;
+      return true;
+    }
+    if (entry.type === 'layer-reorder') {
+      top.to = entry.to;
+      top._t = entry._t;
+      return true;
+    }
+    return false;
   }
 
   _push(entry) {
@@ -187,13 +223,19 @@ export class UndoManager {
         return entry;
       }
       case 'layer-add': {
-        // undo add = delete silently; redo will re-insert
+        // undo add = delete silently; redo will re-insert. Capture pixels AND
+        // full meta from the live layer so redo restores exactly what existed
+        // (an added layer may have been renamed / re-tinted before undo).
         const idx = lm.indexOf(entry.layerId);
         const layer = lm.getLayer(entry.layerId);
         let pixels = null;
-        if (layer) pixels = this.readFullLayer(layer);
+        let snapshot = null;
+        if (layer) {
+          pixels = this.readFullLayer(layer);
+          snapshot = serializeLayerMeta(layer);
+        }
         lm.suspendUndo(() => lm.removeLayerSilent(entry.layerId));
-        return { type: 'layer-add-inverse', layerId: entry.layerId, index: idx, pixels };
+        return { type: 'layer-add-inverse', layerId: entry.layerId, index: idx, pixels, snapshot };
       }
       case 'layer-delete': {
         // undo delete = restore layer with content
@@ -237,10 +279,9 @@ export class UndoManager {
         return entry;
       }
       case 'layer-add-inverse': {
-        // redo of an add = re-insert the layer with its captured pixels
-        // We don't have the original meta beyond id/index; recreate minimal.
+        // redo of an add = re-insert the layer with captured pixels + meta
         const layer = lm.insertRestoredLayer(
-          { name: 'Layer', visible: true, opacity: 1, blendMode: 'normal', alphaLock: false, clipping: false },
+          entry.snapshot || { name: 'Layer', visible: true, opacity: 1, blendMode: 'normal', alphaLock: false, clipping: false },
           entry.index,
           entry.pixels,
           (l, p) => this.writeFullLayer(l, p),
@@ -250,8 +291,20 @@ export class UndoManager {
         return { type: 'layer-add', layerId: entry.layerId, index: entry.index };
       }
       case 'layer-delete-inverse': {
+        // redo of a delete = remove the layer again. Re-capture pixels, meta
+        // and index from the LIVE layer first: the undo entry this returns
+        // must be self-sufficient, or undoing a second time hits null
+        // snapshot/pixels and crashes (the original capture is long gone).
+        const layer = lm.getLayer(entry.layerId);
+        const idx = lm.indexOf(entry.layerId);
+        let snapshot = null;
+        let pixels = null;
+        if (layer) {
+          snapshot = serializeLayerMeta(layer);
+          pixels = this.readFullLayer(layer);
+        }
         lm.suspendUndo(() => lm.removeLayerSilent(entry.layerId));
-        return { type: 'layer-delete', layerId: entry.layerId, index: 0, snapshot: null, pixels: null, noRestore: true };
+        return { type: 'layer-delete', layerId: entry.layerId, index: idx, snapshot, pixels };
       }
       case 'layer-reorder':
       case 'layer-props': {
@@ -260,9 +313,30 @@ export class UndoManager {
         return this._applyInverse(entry);
       }
       case 'layer-merge-inverse': {
-        // redo merge: re-merge the restored top layer down
+        // redo merge: re-merge the restored top layer down. Re-capture both
+        // layers' pixels + top meta first so the returned undo entry can
+        // restore them again — bouncing undo/redo/undo must stay lossless.
+        const topLayer = lm.getLayer(entry.layerId);
+        const belowLayer = lm.getLayer(entry.intoLayerId);
+        const idx = lm.indexOf(entry.layerId);
+        let snapshot = null;
+        let topPixels = null;
+        let belowBefore = null;
+        if (topLayer) {
+          snapshot = serializeLayerMeta(topLayer);
+          topPixels = this.readFullLayer(topLayer);
+        }
+        if (belowLayer) belowBefore = this.readFullLayer(belowLayer);
         lm.suspendUndo(() => lm.mergeDown(entry.layerId, { recordUndo: false }));
-        return { type: 'layer-merge', layerId: entry.layerId, intoLayerId: entry.intoLayerId, index: 0, snapshot: null, pixels: null, belowBefore: null, noRestore: true };
+        return {
+          type: 'layer-merge',
+          layerId: entry.layerId,
+          intoLayerId: entry.intoLayerId,
+          index: idx,
+          snapshot,
+          pixels: topPixels,
+          belowBefore,
+        };
       }
       case 'layer-add':
       case 'layer-delete':
@@ -306,4 +380,15 @@ function releaseEntry(entry) {
   if (entry.afterPixels) entry.afterPixels = null;
   if (entry.pixels) entry.pixels = null;
   if (entry.belowBefore) entry.belowBefore = null;
+}
+
+function changedMetaKeys(before, after) {
+  if (!before || !after) return [];
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const out = [];
+  for (const k of keys) {
+    if (k === 'id') continue;
+    if (before[k] !== after[k]) out.push(k);
+  }
+  return out;
 }

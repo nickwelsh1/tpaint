@@ -96,8 +96,14 @@ async function boot() {
       }
       doc.bakePipeline.destroy();
       doc.selection.destroy();
+      doc.pivot?.destroy();
       doc.layerManager.container.removeChildren();
       ctx.overlayContainer.removeChildren();
+      // overlayContainer teardown drops the marquee preview Graphics along
+      // with everything else — null the reference or the next document's
+      // selections draw into a detached node and never appear.
+      marqueeGraphics = null;
+      selectDrag = null;
     }
 
     const layerManager = new LayerManager({
@@ -169,6 +175,18 @@ async function boot() {
     doc.undoManager.onChange = (canUndo, canRedo) => {
       ui?.topPill.setUndoRedo(canUndo, canRedo);
       refreshNavigatorSoon();
+      // onChange fires for structural ops AND undo/redo pixel writes: all of
+      // them mutate what the user sees, so repaint + persist dirty layers.
+      persistence.scheduleSave(artworkId);
+      requestRender();
+    };
+
+    // Visibility / opacity / blend / reorder / clipping / add / merge /
+    // delete all funnel through _syncAll -> onStackRender. Without this the
+    // canvas stays frozen until the next stroke.
+    layerManager.onStackRender = () => {
+      refreshNavigatorSoon();
+      requestRender();
     };
 
     return doc;
@@ -181,12 +199,15 @@ async function boot() {
     el.dataset.ui = 'drag-handle';
     document.body.append(el);
     let dragging = false;
-    el.addEventListener('pointerdown', (e) => {
+    const onDown = (e) => {
       dragging = true;
       e.stopPropagation();
       e.preventDefault();
-    });
-    window.addEventListener('pointermove', (e) => {
+    };
+    // Window listeners are named (not anonymous) so destroy() can detach
+    // them — setupDocument() creates one gizmo per document and leaking them
+    // stacks duplicate handlers (plus detached DOM) on every artwork switch.
+    const onMove = (e) => {
       if (!dragging || !doc) return;
       const c = camera.screenToCanvas(e.clientX, e.clientY);
       const sym = store.get('symmetry');
@@ -196,8 +217,11 @@ async function boot() {
         pivotY: Math.min(1, Math.max(0, c.y / doc.height)),
       });
       positionPivot();
-    }, { passive: true });
-    window.addEventListener('pointerup', () => { dragging = false; });
+    };
+    const onUp = () => { dragging = false; };
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
 
     function positionPivot() {
       if (!doc) return;
@@ -211,6 +235,11 @@ async function boot() {
       setVisible(v) {
         el.style.display = v ? 'block' : 'none';
         if (v) positionPivot();
+      },
+      destroy() {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        el.remove();
       },
     };
   }
@@ -319,9 +348,13 @@ async function boot() {
   function strokeEnd({ cancelled } = {}) {
     if (!doc) return;
     if (selectDrag) {
-      finishMarquee();
+      if (!cancelled) finishMarquee();
       selectDrag = null;
       clearMarqueePreview();
+      return;
+    }
+    if (cancelled) {
+      discardActiveStroke();
       return;
     }
     if (!stroking) return;
@@ -358,6 +391,24 @@ async function boot() {
     } else {
       doc.brushEngine.flush(renderer, doc.strokeContainer, doc.bakePipeline.wetTexture);
     }
+    requestRender();
+  }
+
+  /**
+   * Abandon an in-progress stroke without baking anything into the layer.
+   * Used by pinch-cancel (second finger lands mid-stroke) and the long-press
+   * eyedropper interrupt — in both cases the wet buffer holds partial paint
+   * the user never intended, so it is discarded rather than committed.
+   */
+  function discardActiveStroke() {
+    if (!doc || !stroking) return;
+    stroking = false;
+    ui?.edgeSliders.setStroking(false);
+    if (strokeIsAlchemy) doc.alchemyEngine.endStroke();
+    else doc.brushEngine.endStroke();
+    doc.bakePipeline.clearWet();
+    doc.bakePipeline.wetSprite.visible = false;
+    doc.undoManager.endStrokeCapture();
     requestRender();
   }
 
@@ -537,9 +588,11 @@ async function boot() {
   };
   gestures.onUndo = () => doc?.undoManager.undo();
   gestures.onRedo = () => doc?.undoManager.redo();
-  gestures.onZen = () => ui?.zen();
   gestures.onEyedropper = (sx, sy) => {
     if (!doc) return;
+    // Long-press eyedropper interrupts the stroke in progress: the partial
+    // paint under the finger is discarded, matching Procreate behavior.
+    discardActiveStroke();
     const c = camera.screenToCanvas(sx, sy);
     eyedropperAt(c);
   };
@@ -549,6 +602,7 @@ async function boot() {
     camera,
     stylusRouter,
     gestures,
+    getPalmRejection: () => !!store.get('settings').palmRejection,
     snapFn: (x, y) => {
       const grid = store.get('grid');
       if (!grid.snap || !doc) return { x, y };
@@ -587,7 +641,7 @@ async function boot() {
       // delete key = clear active layer content selection-safe
     }
   };
-  keys.onSpacePan = () => {};
+  keys.onSpacePan = (active) => input.setSpacePan(active);
   keys.onAltEyedropper = () => {};
 
   function setTool(tool) {
@@ -849,6 +903,10 @@ async function boot() {
     }
     setTool(brush.blendMode === 'erase' ? 'eraser' : 'brush');
     ui?.renderPinned();
+    // Selection may come from the pinned strip while the brush sheet is
+    // open: its Tip/Dynamics sliders were built for the previous brush and
+    // must be rebuilt against the new one.
+    if (ui?.sheets.isOpen('brush')) ui.sheets.refresh();
   }
 
   // ---------------- UI contexts ----------------
@@ -857,17 +915,30 @@ async function boot() {
     getActiveBrush,
     setActiveBrush: (id) => selectBrush(id),
     updateBrush: (partial) => {
-      const brush = getActiveBrush();
-      Object.assign(brush, partial);
-      // builtins are shared objects — copy-on-write for builtins
+      let brush = getActiveBrush();
+      // Copy-on-write BEFORE any mutation: builtin entries are shared module
+      // constants, so assigning first corrupts the defaults for the whole
+      // session (and every edit used to spawn a mutated clone).
       if (brush.builtin) {
-        const copy = { ...brush, builtin: false, id: `${brush.id}-custom-${Date.now().toString(36)}`, name: `${brush.name}*` };
-        customBrushes.push(copy);
-        store.patch('settings', { activeBrushId: copy.id });
-        persistBrushesSoon();
-      } else {
-        persistBrushesSoon();
+        brush = {
+          ...brush,
+          builtin: false,
+          id: `${brush.id}-custom-${Date.now().toString(36)}`,
+          name: `${brush.name}*`,
+        };
+        customBrushes.push(brush);
+        store.patch('settings', { activeBrushId: brush.id });
       }
+      Object.assign(brush, partial);
+      // Keep the global size edge slider in sync with Tip-tab size edits —
+      // getEffectiveBrush() sizes stamps from sliderSizePx, so without this
+      // the Tip size slider edited a value the engine never read.
+      if (partial.size !== undefined) {
+        sliderSizePx = partial.size;
+        ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
+        updateBrushCursor();
+      }
+      persistBrushesSoon();
       if (ui) ui.quickPill.setActiveTool(doc?.activeTool || 'brush');
     },
     pinnedIds: () => pinnedIds,

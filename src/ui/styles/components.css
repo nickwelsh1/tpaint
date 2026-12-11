@@ -448,9 +448,12 @@
   .tp-brush-cell { position: relative; }
 
   /* ---- layers panel ---- */
+  /* Rows are appended top-layer-first by the panel JS; plain column keeps
+     that order. (column-reverse here used to double-reverse the list, so
+     the visual stack AND drag direction were both upside down.) */
   .tp-layer-list {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: 6px;
     padding: 4px 0 8px;
   }

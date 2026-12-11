@@ -99,24 +99,29 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor,
 
   // drag handling for svbox + huebar
   function surfaceDrag(elm, apply) {
-    let active = false;
     const handle = (e) => {
       const rect = elm.getBoundingClientRect();
       const fx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
       const fy = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
       apply(fx, fy);
     };
+    // Window listeners attach on drag start and remove themselves on release.
+    // (Previously they were permanent per picker instance, so every sheet
+    // open leaked another set of window handlers.)
+    const move = (e) => handle(e);
+    const done = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', done);
+      window.removeEventListener('pointercancel', done);
+    };
     elm.addEventListener('pointerdown', (e) => {
-      active = true;
       handle(e);
+      window.addEventListener('pointermove', move, { passive: true });
+      window.addEventListener('pointerup', done);
+      window.addEventListener('pointercancel', done);
       e.stopPropagation();
       e.preventDefault();
     });
-    window.addEventListener('pointermove', (e) => {
-      if (active) handle(e);
-    }, { passive: true });
-    window.addEventListener('pointerup', () => { active = false; });
-    window.addEventListener('pointercancel', () => { active = false; });
   }
 
   surfaceDrag(svBox, (fx, fy) => {

@@ -222,7 +222,22 @@ export function createUiRoot(appRoot, ctx) {
   }
 
   // --- zen mode ---
+  // Zen is toggled exclusively by on-screen buttons (top pill + this floating
+  // exit affordance) and the Z key — never by multi-finger tap, which is
+  // unreliable on iPadOS/Android where the OS reserves 4/5-finger gestures.
+  // The exit button deliberately lives OUTSIDE the .tp-widget hiding rules:
+  // it stays visible and clickable while zen is active so nobody gets trapped.
   let zenActive = false;
+  const zenExitBtn = el('button', {
+    class: 'tp-zen-exit',
+    type: 'button',
+    title: 'Exit zen mode (Z)',
+    'aria-label': 'Exit zen mode',
+    'data-ui': 'button',
+    onclick: () => zen(),
+  }, [icon('zen')]);
+  uiStage.append(zenExitBtn);
+
   function zen() {
     zenActive = !zenActive;
     uiStage.classList.toggle('zen', zenActive);

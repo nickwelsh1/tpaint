@@ -123,4 +123,123 @@ test('export png/webp + artpack serialize paths execute', async ({ page, errors 
   expect(fatal).toEqual([]);
 });
 
+test('structural undo/redo bouncing never crashes and stays consistent', async ({ page, errors }) => {
+  await waitReady(page);
+  // add -> delete -> undo -> redo -> undo -> redo cycles. Before the undo
+  // manager fix, the second undo of a delete/merge hit null snapshots and
+  // threw; layer-add redo dropped all layer meta.
+  const result = await page.evaluate(() => {
+    const tp = window.__tpaint;
+    const doc = tp.getDoc();
+    const lm = doc.layerManager;
+    const log = [];
+    const count = () => lm.layers.length;
+    try {
+      const base = count();
+      // layer add bounce
+      const layer = lm.addLayer('Bounce');
+      log.push(['add', count()]);
+      tp.undo(); log.push(['undo-add', count()]);
+      tp.redo(); log.push(['redo-add', count()]);
+      tp.undo(); log.push(['undo-add-2', count()]);
+      tp.redo(); log.push(['redo-add-2', count()]);
+      if (count() !== base + 1) return { ok: false, log, why: 'add bounce count wrong' };
+      // meta must survive the add/redo cycle
+      const restored = lm.getLayer(layer.id);
+      if (!restored || restored.name !== 'Bounce') {
+        return { ok: false, log, why: `meta lost: ${restored?.name}` };
+      }
+      // layer delete bounce
+      lm.deleteLayer(layer.id);
+      log.push(['delete', count()]);
+      for (let i = 0; i < 3; i++) {
+        tp.undo(); log.push([`undo-del-${i}`, count()]);
+        tp.redo(); log.push([`redo-del-${i}`, count()]);
+      }
+      if (count() !== base) return { ok: false, log, why: 'delete bounce count wrong' };
+      // merge bounce
+      const a = lm.addLayer('MergeA');
+      lm.addLayer('MergeB');
+      lm.deleteLayer(a.id); // keep stack small; delete+undo covered above
+      tp.undo();
+      lm.mergeDown(lm.activeLayerId);
+      log.push(['merge', count()]);
+      for (let i = 0; i < 2; i++) {
+        tp.undo(); log.push([`undo-merge-${i}`, count()]);
+        tp.redo(); log.push([`redo-merge-${i}`, count()]);
+      }
+      return { ok: true, log };
+    } catch (err) {
+      return { ok: false, log, why: `threw: ${err.message}` };
+    }
+  });
+  if (!result.ok) {
+    throw new Error(`${result.why} — log: ${JSON.stringify(result.log)}`);
+  }
+  const fatal = errors.filter((e) => !e.includes('favicon'));
+  expect(fatal).toEqual([]);
+});
+
+test('undo/redo triggers canvas repaint wiring without errors', async ({ page, errors }) => {
+  await waitReady(page);
+  // paint, undo, redo — exercises undoManager.onChange -> requestRender and
+  // autosave scheduling paths end to end
+  await page.mouse.move(150, 400);
+  await page.mouse.down();
+  await page.mouse.move(260, 420, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  await page.evaluate(() => {
+    window.__tpaint.undo();
+    window.__tpaint.redo();
+    window.__tpaint.undo();
+  });
+  await page.waitForTimeout(300);
+  const fatal = errors.filter((e) => !e.includes('favicon'));
+  expect(fatal).toEqual([]);
+});
+
+test('zen mode hides widgets but floating exit button stays clickable', async ({ page, errors }) => {
+  await waitReady(page);
+  // close boot gallery
+  await page.evaluate(() => {
+    document.querySelector('.tp-gallery.open')?.classList.remove('open');
+  });
+  await page.waitForTimeout(150);
+  const result = await page.evaluate(async () => {
+    const out = {};
+    const zenBtn = document.querySelector('.tp-pill [title*="Zen" i]');
+    if (!zenBtn) return { fail: 'zen toggle button not found' };
+    zenBtn.click();
+    await new Promise((r) => setTimeout(r, 60));
+    const stage = document.getElementById('ui-stage');
+    out.zenActive = stage.classList.contains('zen');
+    const exitBtn = document.querySelector('.tp-zen-exit');
+    out.exitExists = !!exitBtn;
+    if (exitBtn) {
+      const cs = getComputedStyle(exitBtn);
+      out.exitVisible = cs.display !== 'none' && cs.pointerEvents !== 'none';
+      // widgets must be non-interactive, exit button must not be
+      out.widgetPointerEvents = getComputedStyle(document.querySelector('.tp-pill')).pointerEvents;
+      out.exitPointerEvents = cs.pointerEvents;
+    }
+    // click the exit button -> zen mode off
+    exitBtn?.click();
+    await new Promise((r) => setTimeout(r, 60));
+    out.zenCleared = !stage.classList.contains('zen');
+    return out;
+  });
+  if (result.fail) throw new Error(result.fail);
+  if (!result.zenActive) throw new Error('zen class never applied');
+  if (!result.exitExists || !result.exitVisible) {
+    throw new Error(`exit button missing/invisible in zen: ${JSON.stringify(result)}`);
+  }
+  if (result.exitPointerEvents === 'none') {
+    throw new Error('exit button is pointer-events:none in zen — touch users trapped');
+  }
+  if (!result.zenCleared) throw new Error('clicking exit button did not leave zen mode');
+  const fatal = errors.filter((e) => !e.includes('favicon'));
+  expect(fatal).toEqual([]);
+});
+
 run();

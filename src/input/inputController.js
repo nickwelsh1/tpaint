@@ -22,14 +22,28 @@ export class InputController {
     this.onStrokeEnd = null;
     this.onTapTool = null;
     this.enabled = true;
+    this.getPalmRejection = deps.getPalmRejection || (() => false);
 
     this._activeDrawPointer = null;
     this._touchCount = 0;
+    // Touches that began on the canvas — the ONLY ones allowed to drive the
+    // gesture recognizer. Touches landing on UI (buttons, sliders, sheets)
+    // are button presses, not camera gestures: without this separation,
+    // fat-fingering two small buttons at once registers a pinch whose
+    // release snaps/pans the camera, and simultaneous two-finger button
+    // taps fire accidental undos.
+    this._gestureTouches = new Set();
     this._drawing = false;
     this._downPos = null;
     this._downTime = 0;
     this._moved = false;
     this._scratch = { x: 0, y: 0 };
+    // Palm rejection: once a pen appears in the session, touch input stops
+    // painting (when enabled in settings) — resting palms can't draw.
+    this._penSeen = false;
+    // Space-pan / middle-drag pan state.
+    this._spacePan = false;
+    this._panDrag = null; // { pointerId, x, y }
 
     this._bind();
   }
@@ -43,6 +57,23 @@ export class InputController {
     this.root.addEventListener('contextmenu', (e) => {
       if (e.target && e.target.id === 'tpaint-canvas') e.preventDefault();
     }, opts);
+    this.root.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
+  }
+
+  setSpacePan(on) {
+    this._spacePan = !!on;
+    const canvas = this.root.querySelector('#tpaint-canvas');
+    if (canvas) canvas.classList.toggle('tp-pan-cursor', !!on);
+  }
+
+  _onWheel(e) {
+    if (!this.enabled) return;
+    if (e.target && e.target.id !== 'tpaint-canvas') return; // let UI panels scroll
+    // Ctrl+wheel (trackpad pinch) zooms faster than a plain scroll tick.
+    const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0022));
+    const clamped = Math.min(2, Math.max(0.5, factor));
+    this.camera.pinchAt(e.clientX, e.clientY, clamped, 0);
+    e.preventDefault();
   }
 
   _isSynthetic(e) {
@@ -52,7 +83,10 @@ export class InputController {
   _onDown(e) {
     if (!this.enabled || this._isSynthetic(e)) return;
     if (e.pointerType === 'touch') {
-      this._touchCount++;
+      const onCanvas = e.target && e.target.id === 'tpaint-canvas';
+      if (!onCanvas) return; // UI touches are button presses, never gestures
+      this._gestureTouches.add(e.pointerId);
+      this._touchCount = this._gestureTouches.size;
       this.gestures.pointerDown(e);
       if (this._touchCount >= 2) {
         // second finger down: cancel any active stroke drawing
@@ -65,6 +99,18 @@ export class InputController {
         return;
       }
     }
+
+    // Mouse: only the primary button paints. Middle button drag pans the
+    // camera; right-click is ignored entirely.
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      if (e.button === 1 && e.target && e.target.id === 'tpaint-canvas') {
+        this._panDrag = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (e.pointerType === 'pen') this._penSeen = true;
 
     // Route pen/mouse through the stylus router (tablet remap + UI hit test)
     if (e.pointerType !== 'touch' || this._touchCount === 1) {
@@ -80,6 +126,25 @@ export class InputController {
     if (e.target && e.target.id !== 'tpaint-canvas') return;
 
     if (this._drawing) return;
+
+    // Space-pan: pen/mouse drag moves the camera instead of painting.
+    if (this._spacePan && e.pointerType !== 'touch') {
+      this._panDrag = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      e.preventDefault();
+      return;
+    }
+
+    // Palm rejection: with a pen in use, lone finger touches never paint —
+    // they still feed the gesture recognizer above, so pinch zoom works.
+    if (
+      e.pointerType === 'touch' &&
+      this._touchCount === 1 &&
+      this._penSeen &&
+      this.getPalmRejection()
+    ) {
+      e.preventDefault();
+      return;
+    }
 
     // Begin a potential stroke / tap.
     this._activeDrawPointer = e.pointerId;
@@ -100,6 +165,16 @@ export class InputController {
 
   _onMove(e) {
     if (this._isSynthetic(e)) return;
+    // Camera pan drag (space-pan or middle mouse) consumes movement.
+    if (this._panDrag && e.pointerId === this._panDrag.pointerId) {
+      const dx = e.clientX - this._panDrag.x;
+      const dy = e.clientY - this._panDrag.y;
+      this._panDrag.x = e.clientX;
+      this._panDrag.y = e.clientY;
+      this.camera.panBy(dx, dy);
+      e.preventDefault();
+      return;
+    }
     // Active UI drag via remapped stylus consumes all movement.
     if (e.pointerType !== 'touch' && this.stylusRouter.uiDragging) {
       this.stylusRouter.routeMoveDuringUiDrag(e);
@@ -108,6 +183,7 @@ export class InputController {
       return;
     }
     if (e.pointerType === 'touch') {
+      if (!this._gestureTouches.has(e.pointerId)) return;
       this.gestures.pointerMove(e);
       if (this._touchCount >= 2) {
         e.preventDefault();
@@ -117,7 +193,10 @@ export class InputController {
 
     if (!this._drawing || e.pointerId !== this._activeDrawPointer) {
       // hover routing for pen (virtual cursor tracking)
-      if (e.pointerType === 'pen') this.stylusRouter.routeHover(e);
+      if (e.pointerType === 'pen') {
+        this._penSeen = true;
+        this.stylusRouter.routeHover(e);
+      }
       return;
     }
 
@@ -138,8 +217,15 @@ export class InputController {
 
   _onUp(e) {
     if (this._isSynthetic(e)) return;
+    if (this._panDrag && e.pointerId === this._panDrag.pointerId) {
+      this._panDrag = null;
+      e.preventDefault();
+      return;
+    }
     if (e.pointerType === 'touch') {
-      this._touchCount = Math.max(0, this._touchCount - 1);
+      if (!this._gestureTouches.has(e.pointerId)) return;
+      this._gestureTouches.delete(e.pointerId);
+      this._touchCount = this._gestureTouches.size;
       this.gestures.pointerUp(e);
     }
 
