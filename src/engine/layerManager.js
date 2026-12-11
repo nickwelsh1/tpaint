@@ -191,8 +191,20 @@ export class LayerManager {
     copy.visible = src.visible;
     copy.alphaLock = src.alphaLock;
     copy.clipping = src.clipping;
-    // GPU copy: render src sprite into copy texture.
-    this.renderer.render({ container: src.sprite, target: copy.texture, clear: true });
+    // GPU copy: duplicate the layer's raw texture, not its composited screen
+    // appearance. Use a neutral stamp sprite rather than mutating the live scene
+    // sprite: display-list visibility state is cached by Pixi render groups, and
+    // compositing opacity/visibility/blend/mask would corrupt the copied pixels.
+    const stamp = new Sprite(src.texture);
+    stamp.alpha = 1;
+    stamp.visible = true;
+    stamp.blendMode = 'none';
+    const stampContainer = this._stampContainer || (this._stampContainer = new Container());
+    stampContainer.removeChildren();
+    stampContainer.addChild(stamp);
+    this.renderer.render({ container: stampContainer, target: copy.texture, clear: true });
+    stampContainer.removeChildren();
+    stamp.destroy();
     this.layers.splice(idx + 1, 0, copy);
     this.container.addChildAt(copy.sprite, idx + 1);
     this.activeLayerId = copy.id;

@@ -124,7 +124,7 @@ export class SelectionManager {
   }
 
   /** Rectangular marquee in canvas coords. */
-  selectRect(x0, y0, x1, y1, { additive = false } = {}) {
+  selectRect(x0, y0, x1, y1, { additive = false, subtractive = false, mode = null } = {}) {
     const x = Math.max(0, Math.min(x0, x1));
     const y = Math.max(0, Math.min(y0, y1));
     const w = Math.min(this.width, Math.max(x0, x1)) - x;
@@ -137,17 +137,17 @@ export class SelectionManager {
         { x: x + w, y: y + h },
         { x, y: y + h },
       ],
-      { additive },
+      { mode: normalizeSelectionMode({ additive, subtractive, mode }) },
     );
   }
 
   /** Freehand lasso: triangulated polygon fill. */
-  selectLasso(points, { additive = false } = {}) {
+  selectLasso(points, { additive = false, subtractive = false, mode = null } = {}) {
     if (!points || points.length < 3) return;
-    this._fillPolygon(points, { additive });
+    this._fillPolygon(points, { mode: normalizeSelectionMode({ additive, subtractive, mode }) });
   }
 
-  _fillPolygon(points, { additive }) {
+  _fillPolygon(points, { mode }) {
     const flat = [];
     for (const p of points) flat.push(p.x, p.y);
     const indices = earcut(flat);
@@ -161,15 +161,16 @@ export class SelectionManager {
     const mesh = new Mesh({ geometry: geo, shader: this.maskShader });
     mesh.cullable = false;
     mesh.eventMode = 'none';
-    mesh.blendMode = additive ? 'max' : 'none';
+    mesh.blendMode = mode === 'add' ? 'max' : mode === 'subtract' ? 'min' : 'none';
     const u = this.maskShader.resources.maskUniforms.uniforms;
-    u.uValue[0] = 1;
-    u.uValue[1] = 1;
-    u.uValue[2] = 1;
-    u.uValue[3] = 1;
+    const fill = mode === 'subtract' ? 0 : 1;
+    u.uValue[0] = fill;
+    u.uValue[1] = fill;
+    u.uValue[2] = fill;
+    u.uValue[3] = fill;
     this._shapeContainer.removeChildren();
     this._shapeContainer.addChild(mesh);
-    this.renderer.render({ container: this._shapeContainer, target: this.texture, clear: !additive });
+    this.renderer.render({ container: this._shapeContainer, target: this.texture, clear: mode === 'replace' });
     this._shapeContainer.removeChildren();
     mesh.destroy();
     geo.destroy(true);
@@ -225,4 +226,11 @@ export class SelectionManager {
   destroy() {
     this.texture.destroy(true);
   }
+}
+
+function normalizeSelectionMode({ additive, subtractive, mode }) {
+  if (mode === 'add' || mode === 'subtract' || mode === 'replace') return mode;
+  if (subtractive) return 'subtract';
+  if (additive) return 'add';
+  return 'replace';
 }

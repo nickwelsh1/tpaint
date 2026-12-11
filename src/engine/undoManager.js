@@ -12,14 +12,40 @@ import { Sprite, Texture, BufferImageSource, Container } from 'pixi.js';
 import { emptyRect, expandToInclude, clampRect, isEmpty, rectByteSize } from './dirtyRect.js';
 import { serializeLayerMeta } from './layerManager.js';
 
+const MIB = 1024 * 1024;
+
+/**
+ * Pick a conservative undo byte budget from device memory. Browsers only
+ * expose deviceMemory in whole/rounded GB (and iOS omits it), so unknown
+ * devices use the 4GB-class budget. Full-canvas 2048² strokes cost ~32MB
+ * each including before+after pixels.
+ */
+export function undoMemoryBudgetBytes(deviceMemoryGB = 4) {
+  const gb = Number.isFinite(deviceMemoryGB) && deviceMemoryGB > 0 ? deviceMemoryGB : 4;
+  return Math.min(200 * MIB, Math.max(96 * MIB, Math.round(gb * 40 * MIB)));
+}
+
+/** Estimate pixel bytes owned by one undo/redo entry. */
+export function estimateUndoEntryBytes(entry) {
+  if (!entry) return 0;
+  let total = 0;
+  if (entry.type === 'pixel-patch') {
+    total += rectByteSize(entry.rect) * (entry.beforePixels && entry.afterPixels ? 2 : 1);
+  }
+  if (entry.pixels) total += entry.pixels.byteLength;
+  if (entry.belowBefore) total += entry.belowBefore.byteLength;
+  return total;
+}
+
 export class UndoManager {
   /**
-   * @param {object} deps { renderer, layerManager, maxSteps }
+   * @param {object} deps { renderer, layerManager, maxSteps, maxBytes }
    */
-  constructor({ renderer, layerManager, maxSteps = 10 }) {
+  constructor({ renderer, layerManager, maxSteps = 10, maxBytes = undoMemoryBudgetBytes(4) }) {
     this.renderer = renderer;
     this.layerManager = layerManager;
     this.maxSteps = maxSteps;
+    this.maxBytes = Math.max(1, maxBytes | 0);
     this.undoStack = [];
     this.redoStack = [];
     this._strokeRect = null;
@@ -35,12 +61,37 @@ export class UndoManager {
 
   setMaxSteps(n) {
     this.maxSteps = Math.max(1, Math.min(50, n | 0));
-    while (this.undoStack.length > this.maxSteps) this.undoStack.shift();
+    while (this.undoStack.length > this.maxSteps) {
+      releaseEntry(this.undoStack.shift());
+    }
+    this._enforceMemoryBudget();
     this._notify();
   }
 
-  _notify() {
-    if (this.onChange) this.onChange(this.undoStack.length > 0, this.redoStack.length > 0);
+  setMaxBytes(n) {
+    this.maxBytes = Math.max(1, n | 0);
+    this._enforceMemoryBudget();
+    this._notify();
+  }
+
+  /**
+   * Evict oldest history when pixel payloads exceed the byte budget. Undo
+   * entries are sacrificed first; redo entries are only evicted once no undo
+   * entries remain. This is independent of the user-facing stroke-count cap.
+   */
+  _enforceMemoryBudget() {
+    let total = this.estimateMemoryBytes();
+    while (total > this.maxBytes && (this.undoStack.length || this.redoStack.length)) {
+      let evicted = null;
+      if (this.undoStack.length) evicted = this.undoStack.shift();
+      else evicted = this.redoStack.shift();
+      total -= estimateUndoEntryBytes(evicted);
+      releaseEntry(evicted);
+    }
+  }
+
+  _notify(info = null) {
+    if (this.onChange) this.onChange(this.undoStack.length > 0, this.redoStack.length > 0, info);
   }
 
   // ---------------------------------------------------------------- strokes
@@ -133,15 +184,17 @@ export class UndoManager {
   }
 
   _push(entry) {
+    // Any new action invalidates the redo future. Clear it before enforcing
+    // the byte budget so stale redo payloads never evict useful new history.
+    for (const e of this.redoStack) releaseEntry(e);
+    this.redoStack.length = 0;
     this.undoStack.push(entry);
     if (this.undoStack.length > this.maxSteps) {
       const evicted = this.undoStack.shift();
       releaseEntry(evicted);
     }
-    // Any new action invalidates the redo future.
-    for (const e of this.redoStack) releaseEntry(e);
-    this.redoStack.length = 0;
-    this._notify();
+    this._enforceMemoryBudget();
+    this._notify({ entry });
   }
 
   // ------------------------------------------------------------ GL io paths
@@ -195,7 +248,8 @@ export class UndoManager {
     if (!entry) return false;
     const inverse = this._applyInverse(entry);
     this.redoStack.push(inverse);
-    this._notify();
+    this._enforceMemoryBudget();
+    this._notify({ entry: inverse, direction: 'undo' });
     return true;
   }
 
@@ -207,7 +261,8 @@ export class UndoManager {
     if (this.undoStack.length > this.maxSteps) {
       releaseEntry(this.undoStack.shift());
     }
-    this._notify();
+    this._enforceMemoryBudget();
+    this._notify({ entry: forward, direction: 'redo' });
     return true;
   }
 
@@ -357,18 +412,11 @@ export class UndoManager {
     this._notify();
   }
 
-  /** Estimate bytes held by undo buffers (for settings UI). */
+  /** Estimate bytes held by undo/redo pixel buffers. */
   estimateMemoryBytes() {
     let total = 0;
     for (const stack of [this.undoStack, this.redoStack]) {
-      for (const e of stack) {
-        if (e.type === 'pixel-patch') {
-          total += rectByteSize(e.rect) * (e.beforePixels && e.afterPixels ? 2 : 1);
-        } else if (e.pixels) {
-          total += e.pixels.byteLength;
-        }
-        if (e.belowBefore) total += e.belowBefore.byteLength;
-      }
+      for (const e of stack) total += estimateUndoEntryBytes(e);
     }
     return total;
   }

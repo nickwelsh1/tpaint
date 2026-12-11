@@ -2,7 +2,9 @@
 // OffscreenCanvas/Canvas2D at startup — zero network assets, tiny GPU upload.
 import { Texture } from 'pixi.js';
 
-const TIP_SIZE = 128;
+// 256 (not 128): brush sizes scale to ~1024px on large screens, and 8x
+// linear upscale of hard-edged tips reads as pixel mud. 4x at worst now.
+const TIP_SIZE = 256;
 const GRAIN_SIZE = 256;
 
 function makeCanvas(size) {

@@ -236,10 +236,20 @@
     flex-direction: column;
     align-items: flex-end;
   }
-  .tp-region-selbar {
+  #ui-stage > .tp-region-selbar {
     top: calc(10px + var(--sat));
-    left: 50%;
-    transform: translateX(-50%);
+    left: calc(8px + var(--sal));
+    right: calc(8px + var(--sar));
+    justify-content: center;
+    pointer-events: none;
+  }
+  #ui-stage > .tp-region-selbar .tp-selbar {
+    pointer-events: auto;
+  }
+  @container (max-width: 599px) {
+    #ui-stage > .tp-region-selbar {
+      top: calc(58px + var(--sat));
+    }
   }
 
   /* Desktop / wide screens: docked rail + floating palettes. */

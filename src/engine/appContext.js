@@ -80,7 +80,11 @@ export async function createAppContext(host) {
     e.preventDefault();
     window.dispatchEvent(new CustomEvent('tpaint:context-lost'));
   };
+  const onContextRestored = () => {
+    window.dispatchEvent(new CustomEvent('tpaint:context-restored'));
+  };
   canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
   function resizeScreen() {
     const w = Math.max(1, Math.round(host.clientWidth || window.innerWidth));
@@ -111,6 +115,7 @@ export async function createAppContext(host) {
     destroy() {
       destroyed = true;
       canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       renderer.destroy(true);
     },
   };

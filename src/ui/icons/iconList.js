@@ -30,7 +30,6 @@ export const TP_ICONS = [
   ['eyedropper', { name: 'eyedropper-sample' }],
   ['pan-hand', { name: 'hand' }],
   ['fill-drip', { custom: true }],
-  ['line-tool', { custom: true }],
   // --- layers ---
   ['layers', { name: 'stack', weight: 'duotone' }],
   ['layer-merge', { name: 'arrows-merge' }],

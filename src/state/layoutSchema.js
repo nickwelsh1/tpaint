@@ -23,7 +23,11 @@ export function validateLayout(input) {
     topPill: vw.topPill !== false,
     quickPill: vw.quickPill !== false,
     edgeSliders: vw.edgeSliders !== false,
-    pinnedBrushes: vw.pinnedBrushes === true,
+    // pinnedBrushes defaults ON: layouts saved before the strip existed lack
+    // the key entirely, and hiding quick brush switching on desktop is a
+    // worse default than showing it. Explicit false (user toggled it off in
+    // layout settings, or the phone-thumb builtin) still hides it.
+    pinnedBrushes: vw.pinnedBrushes !== false,
     selectionGridBar: vw.selectionGridBar === true,
     navigator: vw.navigator === true,
   };

@@ -116,6 +116,7 @@ export function segmented({ options, value, onchange, cls = '' }) {
         type: 'button',
         class: `tp-seg-btn${opt.id === value ? ' is-active' : ''}`,
         title: opt.label || opt.id,
+        'aria-pressed': opt.id === value ? 'true' : 'false',
         'data-ui': 'button',
       }, [opt.icon ? icon(opt.icon) : null, opt.label ? el('span', { text: opt.label }) : null]);
       btn.addEventListener('click', () => {

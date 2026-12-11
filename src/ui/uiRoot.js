@@ -58,20 +58,25 @@ export function createUiRoot(appRoot, ctx) {
     onSelectAll: () => ctx.onSelectAll?.(),
     getGrid: ctx.getGrid,
     setGrid: ctx.setGrid,
+    getSelectionMode: ctx.getSelectionMode,
+    onSelectionMode: ctx.onSelectionMode,
   });
 
   // Pinned brushes strip.
-  const pinnedStrip = el('div', { class: 'tp-pill tp-widget', dataset: { ui: 'pinned' } });
+  const pinnedStrip = el('div', { class: 'tp-pill tp-widget tp-pinned-strip', dataset: { ui: 'pinned' } });
   function renderPinned() {
     pinnedStrip.textContent = '';
     const ids = ctx.getPinnedBrushes?.() || [];
     for (const id of ids.slice(0, 8)) {
       const brush = ctx.getBrushById?.(id);
       if (!brush) continue;
+      const active = brush.id === ctx.getActiveBrushId?.();
       const btn = el('button', {
-        class: `tp-btn${brush.id === ctx.getActiveBrushId?.() ? ' is-active' : ''}`,
+        class: `tp-btn tp-pinned-strip__btn tp-pinned-strip__btn--${brush.id}${active ? ' is-active' : ''}`,
         type: 'button',
         title: brush.name,
+        'aria-label': brush.name,
+        'aria-pressed': active ? 'true' : 'false',
         'data-ui': 'button',
       }, [icon(brush.icon || 'brush')]);
       btn.addEventListener('click', () => ctx.onSelectBrush?.(brush.id));
@@ -82,21 +87,24 @@ export function createUiRoot(appRoot, ctx) {
   }
 
   // --- sheet registration ---
+  let activeColorPicker = null;
   sheets.register('brush', {
     title: 'Brush',
     build: (body) => buildBrushPanel(body, ctx.brushPanelCtx),
   });
   sheets.register('color', {
     title: 'Color',
+    dock: 'left',
     build: (body) => {
-      const picker = createColorPicker({
+      activeColorPicker = createColorPicker({
         initial: ctx.getColor(),
         swatches: ctx.getSwatches(),
         onColor: (hex) => ctx.onColor?.(hex),
         getJitter: ctx.getJitter,
       });
-      body.append(picker.el);
+      body.append(activeColorPicker.el);
     },
+    onClose: () => { activeColorPicker = null; },
   });
   sheets.register('layers', {
     title: 'Layers',
@@ -125,6 +133,7 @@ export function createUiRoot(appRoot, ctx) {
     onNew: (preset) => ctx.onNewArtwork?.(preset),
     onDuplicate: (id) => ctx.onDuplicateArtwork?.(id),
     onDelete: (id) => ctx.onDeleteArtwork?.(id),
+    onRename: (id, name) => ctx.onRenameArtwork?.(id, name),
     listArtworks: ctx.listArtworks,
   });
 
@@ -140,14 +149,14 @@ export function createUiRoot(appRoot, ctx) {
 
   // Export + Help buttons in top-right pill.
   const exportBtn = el('button', {
-    class: 'tp-btn',
+    class: 'tp-btn tp-btn--export',
     type: 'button',
     title: 'Export & import',
     'data-ui': 'button',
     onclick: () => sheets.open('export'),
   }, [icon('export')]);
   const helpBtn = el('button', {
-    class: 'tp-btn',
+    class: 'tp-btn tp-btn--help',
     type: 'button',
     title: 'Help & shortcuts (?)',
     'data-ui': 'button',
@@ -156,7 +165,7 @@ export function createUiRoot(appRoot, ctx) {
   const regionTopRight = el('div', {
     class: 'tp-region',
     style: { top: 'calc(10px + var(--sat))', right: 'calc(10px + var(--sar))' },
-  }, [el('div', { class: 'tp-pill tp-widget' }, [exportBtn, helpBtn])]);
+  }, [el('div', { class: 'tp-pill tp-widget tp-topright-pill' }, [exportBtn, helpBtn])]);
   uiStage.append(regionTopRight);
 
   // Top-right artwork navigator preview (toggleable in Settings).
@@ -185,8 +194,24 @@ export function createUiRoot(appRoot, ctx) {
     c2d.drawImage(srcCanvas, 0, 0, w, h);
   }
 
+  function syncColor(hex) {
+    activeColorPicker?.setHex(hex, { emit: false });
+  }
+
+  function setSelectionContext(active) {
+    selectionContextActive = !!active;
+    syncSelectionBarVisibility();
+  }
+
   // --- layout application ---
   let currentLayout = null;
+  let selectionContextActive = false;
+
+  function syncSelectionBarVisibility() {
+    const layoutVisible = !!currentLayout?.visibleWidgets?.selectionGridBar;
+    selBar.el.classList.toggle('is-contextual', selectionContextActive && !layoutVisible);
+    selBar.el.style.display = (selectionContextActive || layoutVisible) ? '' : 'none';
+  }
 
   function applyLayout(layoutInput) {
     const layout = validateLayout(layoutInput) || getBuiltinLayout('phone-thumb');
@@ -214,7 +239,7 @@ export function createUiRoot(appRoot, ctx) {
     topPill.el.style.display = layout.visibleWidgets.topPill ? '' : 'none';
     quickPill.el.style.display = layout.visibleWidgets.quickPill ? '' : 'none';
     edgeSliders.el.style.display = layout.visibleWidgets.edgeSliders ? '' : 'none';
-    selBar.el.style.display = layout.visibleWidgets.selectionGridBar ? '' : 'none';
+    syncSelectionBarVisibility();
     pinnedStrip.style.display = layout.visibleWidgets.pinnedBrushes ? '' : 'none';
     navigatorBox.style.display = layout.visibleWidgets.navigator ? '' : 'none';
 
@@ -285,6 +310,8 @@ export function createUiRoot(appRoot, ctx) {
     applyLayout,
     renderPinned,
     updateNavigator,
+    syncColor,
+    setSelectionContext,
     zen,
     setActiveArea,
     setGuideRect,

@@ -159,6 +159,23 @@ export class Persistence {
     return { meta, layers };
   }
 
+  /** Rename an artwork without changing last-active or pixel data. */
+  async renameArtwork(id, name) {
+    const clean = String(name || '').trim().slice(0, 80);
+    if (!clean) return false;
+    const meta = await idbGet(artworkKey(id));
+    if (!meta) return false;
+    const updated = { ...meta, name: clean, updatedAt: Date.now() };
+    await idbSet(artworkKey(id), updated);
+    const index = (await idbGet(K.artworks)) || [];
+    const i = index.findIndex((a) => a.id === id);
+    if (i >= 0) {
+      index[i] = { ...index[i], name: clean, updatedAt: updated.updatedAt };
+      await idbSet(K.artworks, index);
+    }
+    return true;
+  }
+
   async deleteArtwork(id) {
     const meta = await idbGet(artworkKey(id));
     if (meta) {

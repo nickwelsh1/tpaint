@@ -1,10 +1,29 @@
 // Heavypaint-style HSV color picker: saturation/value box + hue strip +
-// swatches + live jitter preview chips.
+// HSL channel sliders, hex input, swatches + live jitter preview chips.
 import { el } from '../dom.js';
-import { hsvToHex, hexToHsv, hsvToRgb, rgbToHex, createRng } from '../../engine/brushes/colorMath.js';
+import {
+  hsvToHex, hexToHsv, hsvToRgb, rgbToHex, rgbToHsv, rgbToHsl, hslToRgb,
+  createRng,
+} from '../../engine/brushes/colorMath.js';
 
 export function createColorPicker({ initial = '#e63946', swatches = [], onColor, getJitter }) {
   let hsv = hexToHsv(initial);
+  let hsl = rgbToHsl(...rgbTuple(hsvToRgb(hsv.h, hsv.s, hsv.v)));
+
+  function rgbTuple(rgb) {
+    return [rgb.r, rgb.g, rgb.b];
+  }
+
+  function normalizeHex(value) {
+    let h = String(value || '').trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(h)) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+    return `#${h.toLowerCase()}`;
+  }
+
+  function currentHex() {
+    return hsvToHex(hsv.h, hsv.s, hsv.v);
+  }
 
   // --- SV box: canvas-painted gradient ---
   const svCanvas = el('canvas', { width: 256, height: 189 });
@@ -18,7 +37,6 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor,
     const ctx = svCanvas.getContext('2d');
     const w = svCanvas.width;
     const h = svCanvas.height;
-    const { r, g, b } = hsvToRgb(hsv.h, 1, 1);
     const img = ctx.createImageData(w, h);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -46,6 +64,103 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor,
 
   function positionHue() {
     hueCursor.style.left = `${hsv.h * 100}%`;
+  }
+
+  // --- hex input + current color chip ---
+  const hexInput = el('input', {
+    class: 'tp-text-input tp-hex-input',
+    value: currentHex(),
+    maxlength: 7,
+    spellcheck: 'false',
+    'data-ui': 'input',
+    'aria-label': 'Hex color',
+  });
+  const colorChip = el('div', { class: 'tp-color-chip' });
+  const hexRow = el('div', { class: 'tp-hex-row' }, [
+    colorChip,
+    hexInput,
+    el('span', { class: 'tp-hex-hint', text: 'hex' }),
+  ]);
+
+  function syncHexUi() {
+    const hex = currentHex();
+    colorChip.style.background = hex;
+    if (document.activeElement !== hexInput) hexInput.value = hex;
+    hexInput.removeAttribute('aria-invalid');
+  }
+
+  function applyHexInput() {
+    if (setHex(hexInput.value)) {
+      hexInput.blur();
+    } else {
+      hexInput.setAttribute('aria-invalid', 'true');
+    }
+  }
+  hexInput.addEventListener('change', applyHexInput);
+  hexInput.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') applyHexInput();
+    if (e.key === 'Escape') {
+      hexInput.value = currentHex();
+      hexInput.removeAttribute('aria-invalid');
+      hexInput.blur();
+    }
+  });
+  hexInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  // --- HSL channel sliders ---
+  function channelSlider(label, max, get, set, format) {
+    const input = el('input', {
+      type: 'range', min: 0, max, step: 1, value: Math.round(get() * max),
+      class: 'tp-range tp-color-range',
+      'data-ui': 'slider',
+      role: 'slider',
+      'aria-label': label,
+    });
+    const readout = el('span', { class: 'tp-range-val' });
+    const wrap = el('div', { class: 'tp-color-channel' }, [
+      el('span', { class: 'tp-color-channel-label', text: label }),
+      input,
+      readout,
+    ]);
+    function render() {
+      const n = Math.round(get() * max);
+      input.value = String(n);
+      readout.textContent = format(n);
+    }
+    input.addEventListener('input', () => {
+      set(Number(input.value) / max);
+      render();
+    });
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    render();
+    return { el: wrap, render };
+  }
+
+  function applyHsl() {
+    const rgb = hslToRgb(hsl.h, hsl.s, hsl.l);
+    hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    if (hsv.s === 0) hsv.h = hsl.h;
+    paintSv();
+    positionCursors();
+    positionHue();
+    syncHexUi();
+    emit();
+  }
+
+  const hSlider = channelSlider('H', 359, () => hsl.h, (v) => { hsl.h = v; applyHsl(); }, (n) => `${n}°`);
+  const sSlider = channelSlider('S', 100, () => hsl.s, (v) => { hsl.s = v; applyHsl(); }, (n) => `${n}%`);
+  const lSlider = channelSlider('L', 100, () => hsl.l, (v) => { hsl.l = v; applyHsl(); }, (n) => `${n}%`);
+  const hslWrap = el('div', { class: 'tp-hsl-sliders' }, [hSlider.el, sSlider.el, lSlider.el]);
+
+  function syncHslFromHsv() {
+    const rgb = hsvToRgb(hsv.h, hsv.s, hsv.v);
+    const next = rgbToHsl(rgb.r, rgb.g, rgb.b);
+    if (next.s === 0) next.h = hsl.h;
+    hsl = next;
+    hSlider.render();
+    sSlider.render();
+    lSlider.render();
   }
 
   // --- jitter preview chips ---
@@ -84,17 +199,27 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor,
   }
 
   function emit() {
-    const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
-    onColor?.(hex);
+    onColor?.(currentHex());
     renderJitter();
   }
 
-  function setHex(hex) {
-    hsv = hexToHsv(hex);
+  /**
+   * Set the picker color. External synchronization passes emit:false so a
+   * programmatic set cannot bounce back into another onColor notification.
+   */
+  function setHex(hex, { emit: shouldEmit = true } = {}) {
+    const normalized = normalizeHex(hex);
+    if (!normalized) return false;
+    const next = hexToHsv(normalized);
+    if (next.s === 0) next.h = hsv.h; // grayscale has no intrinsic hue; keep the user's current hue stable
+    hsv = next;
+    syncHslFromHsv();
     paintSv();
     positionCursors();
     positionHue();
-    emit();
+    syncHexUi();
+    if (shouldEmit) emit();
+    return true;
   }
 
   // drag handling for svbox + huebar
@@ -105,9 +230,6 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor,
       const fy = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
       apply(fx, fy);
     };
-    // Window listeners attach on drag start and remove themselves on release.
-    // (Previously they were permanent per picker instance, so every sheet
-    // open leaked another set of window handlers.)
     const move = (e) => handle(e);
     const done = () => {
       window.removeEventListener('pointermove', move);
@@ -127,28 +249,34 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor,
   surfaceDrag(svBox, (fx, fy) => {
     hsv.s = fx;
     hsv.v = 1 - fy;
+    syncHslFromHsv();
     positionCursors();
+    syncHexUi();
     emit();
   });
   surfaceDrag(hueBar, (fx) => {
     hsv.h = fx;
+    syncHslFromHsv();
     paintSv();
     positionHue();
     positionCursors();
+    syncHexUi();
     emit();
   });
 
-  const root = el('div', {}, [svBox, hueBar, jitterRow, swatchRow]);
+  const root = el('div', { class: 'tp-color-picker' }, [svBox, hueBar, hslWrap, hexRow, jitterRow, swatchRow]);
   paintSv();
   positionCursors();
   positionHue();
+  syncHslFromHsv();
+  syncHexUi();
   renderSwatches();
   renderJitter();
 
   return {
     el: root,
     setHex,
-    get hex() { return hsvToHex(hsv.h, hsv.s, hsv.v); },
+    get hex() { return currentHex(); },
     refreshJitter: renderJitter,
   };
 }

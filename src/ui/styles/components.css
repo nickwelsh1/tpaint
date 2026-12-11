@@ -59,6 +59,56 @@
     box-shadow: 0 0 0 1px rgba(0,0,0,0.4);
   }
 
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--tp-accent);
+    outline-offset: 2px;
+  }
+
+  /* ---- WebGL context recovery ---- */
+  .tp-context-banner {
+    position: fixed;
+    left: 50%;
+    bottom: calc(88px + var(--sab));
+    transform: translateX(-50%);
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(430px, calc(100vw - 28px));
+    padding: 12px;
+    border-radius: var(--tp-radius-l);
+    border: 1px solid color-mix(in srgb, var(--tp-accent) 55%, transparent);
+    background: color-mix(in srgb, var(--tp-surface) 93%, transparent);
+    box-shadow: var(--tp-shadow-2);
+    backdrop-filter: var(--tp-blur);
+    -webkit-backdrop-filter: var(--tp-blur);
+    pointer-events: auto;
+  }
+  .tp-context-banner[hidden] { display: none; }
+  .tp-context-copy {
+    flex: 1;
+    color: var(--tp-text);
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .tp-context-banner .tp-btn {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 0 12px;
+    border-radius: var(--tp-radius-m);
+    background: var(--tp-accent);
+    color: #fff;
+    font-weight: 700;
+  }
+  .tp-context-banner .tp-btn:disabled {
+    background: var(--tp-surface-3);
+    color: var(--tp-text-dim);
+  }
+
   /* ---- edge sliders ---- */
   .tp-edge-sliders {
     display: flex;
@@ -155,6 +205,16 @@
       transform: translateX(calc(100% + 24px));
     }
     #ui-stage .tp-sheet.open {
+      transform: translateX(0);
+    }
+    /* Left-docked variant: mirrors the right-edge floating palette so two
+       panels (e.g. Brush right + Color left) can stay open simultaneously. */
+    #ui-stage .tp-sheet--left {
+      left: 12px;
+      right: auto;
+      transform: translateX(calc(-100% - 24px));
+    }
+    #ui-stage .tp-sheet--left.open {
       transform: translateX(0);
     }
     #ui-stage .tp-sheet-grip {
@@ -374,6 +434,53 @@
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
     pointer-events: none;
   }
+  .tp-hsl-sliders {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 9px;
+  }
+  .tp-color-channel {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 42px;
+    align-items: center;
+    gap: 8px;
+  }
+  .tp-color-channel-label {
+    color: var(--tp-text-dim);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .tp-color-channel .tp-range {
+    height: 20px;
+  }
+  .tp-hex-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .tp-color-chip {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    flex: none;
+  }
+  .tp-hex-input {
+    width: 92px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    text-transform: lowercase;
+  }
+  .tp-hex-input[aria-invalid="true"] {
+    border-color: #ff6577;
+  }
+  .tp-hex-hint {
+    color: var(--tp-text-dim);
+    font-size: 11px;
+    font-weight: 600;
+  }
   .tp-swatch-row {
     display: flex;
     flex-wrap: wrap;
@@ -480,6 +587,12 @@
     flex: none;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   }
+  .tp-layer-name-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
   .tp-layer-name {
     flex: 1;
     font-size: 13px;
@@ -487,12 +600,26 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
   .tp-layer-row .tp-btn {
     width: 30px;
     height: 30px;
   }
   .tp-layer-row .tp-btn .tp-icon { width: 16px; height: 16px; }
+  .tp-layer-row .tp-btn.tp-layer-rename {
+    width: 20px;
+    height: 20px;
+    color: var(--tp-text-dim);
+    flex: none;
+  }
+  .tp-layer-row .tp-btn.tp-layer-rename .tp-icon { width: 12px; height: 12px; }
+  .tp-layer-rename-input {
+    width: 100%;
+    min-width: 0;
+    padding: 3px 6px;
+    font-size: 12.5px;
+  }
   .tp-layer-row .tp-btn.is-on {
     color: var(--tp-accent);
     background: rgba(91, 140, 255, 0.16);
@@ -557,6 +684,12 @@
     gap: 4px;
     padding: 0 8px 8px;
   }
+  .tp-art-rename {
+    width: 100%;
+    min-width: 0;
+    padding: 3px 6px;
+    font-size: 12px;
+  }
 
   /* ---- export modal & misc ---- */
   .tp-format-grid {
@@ -606,39 +739,48 @@
   /* selection / grid quick bar */
   .tp-selbar {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 4px;
     padding: 5px;
+    max-width: 100%;
     background: color-mix(in srgb, var(--tp-surface) 85%, transparent);
     backdrop-filter: var(--tp-blur);
     -webkit-backdrop-filter: var(--tp-blur);
-    border-radius: 999px;
+    border-radius: 24px;
     border: 1px solid rgba(255, 255, 255, 0.07);
     box-shadow: var(--tp-shadow-1);
+    align-items: center;
+    box-sizing: border-box;
   }
-
-  /* HUD ring (desktop alt / right-drag size+opacity) */
-  .tp-hud-ring {
-    position: fixed;
-    width: 120px;
-    height: 120px;
-    margin: -60px;
-    border-radius: 50%;
-    border: 3px solid color-mix(in srgb, var(--tp-accent) 70%, transparent);
-    pointer-events: none;
-    z-index: calc(var(--tp-z-cursor) - 1);
-    display: none;
+  @container (max-width: 599px) {
+    .tp-selbar.is-contextual .tp-grid-control {
+      display: none;
+    }
   }
-  .tp-hud-ring::after {
-    content: attr(data-label);
-    position: absolute;
-    top: -22px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--tp-text);
-    text-shadow: 0 1px 3px #000;
-    white-space: nowrap;
+  .tp-selmode {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--tp-surface-2);
+    margin-right: 2px;
+  }
+  .tp-selmode-btn {
+    width: 28px;
+    height: 32px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--tp-text-dim);
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    padding: 0;
+  }
+  .tp-selmode-btn.is-active {
+    background: var(--tp-accent);
+    color: #fff;
   }
 
   /* ---- help sheet ---- */
@@ -710,6 +852,12 @@
     border-radius: var(--tp-radius-s);
     background: var(--tp-surface-2);
     margin-bottom: 6px;
+  }
+  .tp-tablet-hint {
+    color: var(--tp-text-dim);
+    font-size: 11.5px;
+    line-height: 1.45;
+    margin: 4px 0 8px;
   }
 
   /* ---- top-right artwork navigator preview ---- */

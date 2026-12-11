@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { computeTabletTransform, mapNormalized, unmapNormalized, activeAreaRect, aspectError, screenMmFromDiagonal } from '../../src/input/tabletMapper.js';
+import { computeTabletTransform, mapNormalized, unmapNormalized, activeAreaRect, aspectError, screenMmFromDiagonal, rotateInputNormalized } from '../../src/input/tabletMapper.js';
+import { computeShortcutBands, chooseShortcutBand, classifyShortcutPoint, visibleTabletRegion } from '../../src/input/tabletShortcuts.js';
+import { TABLET_PRESETS, mmToInches, inchesToMm } from '../../src/input/tabletPresets.js';
 import { emptyRect, expandToInclude, clampRect, unionRect, isEmpty } from '../../src/engine/dirtyRect.js';
-import { hexToHsv, hsvToHex, rgbToHsv, hsvToRgb, hexToRgb, createRng, jitteredColor } from '../../src/engine/brushes/colorMath.js';
+import { hexToHsv, hsvToHex, rgbToHsv, hsvToRgb, hexToRgb, rgbToHsl, hslToRgb, hexToHsl, hslToHex, createRng, jitteredColor } from '../../src/engine/brushes/colorMath.js';
 import { symmetricCopies, copyCount } from '../../src/engine/alchemy/symmetry.js';
 import { snapToGrid, snapIso } from '../../src/engine/grid/gridSnap.js';
 import { floodFill, alphaToMask, invertMask } from '../../src/engine/selection/magicWand.js';
 import { validateLayout, getBuiltinLayout } from '../../src/state/layoutSchema.js';
+import { UndoManager, undoMemoryBudgetBytes, estimateUndoEntryBytes } from '../../src/engine/undoManager.js';
 
 describe('tabletMapper', () => {
   const base = {
@@ -75,6 +78,81 @@ describe('tabletMapper', () => {
     expect(t.sx).toBe(1);
     expect(t.sy).toBe(1);
   });
+
+  it('90 degree rotation swaps logical dimensions and input axes', () => {
+    const t = computeTabletTransform({ ...base, rotationDeg: 90, mode: 'fit-height' });
+    expect(t.logicalWidthMm).toBeCloseTo(base.heightMm);
+    expect(t.logicalHeightMm).toBeCloseTo(base.widthMm);
+    const logical = rotateInputNormalized(90, 0.25, 0.75);
+    expect(logical.x).toBeCloseTo(0.25); // 1 - y
+    expect(logical.y).toBeCloseTo(0.25); // x
+    const mapped = mapNormalized(t, 0.25, 0.75);
+    const back = unmapNormalized(t, mapped.x, mapped.y);
+    expect(back.x).toBeCloseTo(0.25, 6);
+    expect(back.y).toBeCloseTo(0.75, 6);
+  });
+
+  it('fit-height on a rotated wide tablet can leave a physical right band', () => {
+    const cfg = {
+      widthMm: 320, heightMm: 200,
+      screenW: 390, screenH: 844,
+      mode: 'fit-height', alignX: 0.5, alignY: 0.5,
+      rotationDeg: 90,
+    };
+    const t = computeTabletTransform(cfg);
+    expect(t.sx).toBeGreaterThan(1);
+    const bands = computeShortcutBands(t);
+    expect(bands.some((b) => b.side === 'right')).toBe(true);
+    const band = chooseShortcutBand({ shortcutsEnabled: true, shortcutBand: 'auto' }, t);
+    expect(band).toBeTruthy();
+    expect(Math.min(band.widthMm, band.heightMm)).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('tabletShortcuts', () => {
+  function expandedTransform() {
+    return computeTabletTransform({
+      widthMm: 320, heightMm: 200,
+      screenW: 390, screenH: 844,
+      mode: 'fit-height', alignX: 0.5, alignY: 0.5,
+      rotationDeg: 90,
+    });
+  }
+
+  it('visible tablet region is smaller than the full tablet when output overflows', () => {
+    const t = expandedTransform();
+    const region = visibleTabletRegion(t);
+    expect(region.u1).toBeLessThan(1);
+    expect(region.u0).toBeGreaterThan(0);
+    expect(region.v0).toBe(0);
+    expect(region.v1).toBe(1);
+  });
+
+  it('classifies start/mid/end zones along a vertical side band', () => {
+    const t = expandedTransform();
+    const band = computeShortcutBands(t).find((b) => b.side === 'right');
+    const u = (band.u0 + band.u1) / 2;
+    expect(classifyShortcutPoint(band, u, 0.1).zone).toBe(0);
+    expect(classifyShortcutPoint(band, u, 0.5).zone).toBe(1);
+    expect(classifyShortcutPoint(band, u, 0.9).zone).toBe(2);
+    expect(classifyShortcutPoint(band, 0.5, 0.5)).toBeNull();
+  });
+});
+
+describe('tabletPresets', () => {
+  it('includes 12 balanced screenless presets with positive dimensions', () => {
+    expect(TABLET_PRESETS.length).toBe(12);
+    expect(new Set(TABLET_PRESETS.map((p) => p.brand))).toEqual(new Set(['Wacom', 'Huion', 'XP-Pen']));
+    for (const p of TABLET_PRESETS) {
+      expect(p.widthMm).toBeGreaterThan(50);
+      expect(p.heightMm).toBeGreaterThan(50);
+    }
+  });
+
+  it('converts mm and inches both ways', () => {
+    expect(mmToInches(25.4)).toBeCloseTo(1, 6);
+    expect(inchesToMm(1)).toBeCloseTo(25.4, 6);
+  });
 });
 
 describe('dirtyRect', () => {
@@ -117,6 +195,21 @@ describe('colorMath', () => {
     expect(Math.abs(rgb.r - r)).toBeLessThan(1);
     expect(Math.abs(rgb.g - g)).toBeLessThan(1);
     expect(Math.abs(rgb.b - b)).toBeLessThan(1);
+  });
+
+  it('rgb/hsl round-trips within tolerance', () => {
+    const { r, g, b } = hexToRgb('#3fa2c8');
+    const hsl = rgbToHsl(r, g, b);
+    const rgb = hslToRgb(hsl.h, hsl.s, hsl.l);
+    expect(Math.abs(rgb.r - r)).toBeLessThan(1);
+    expect(Math.abs(rgb.g - g)).toBeLessThan(1);
+    expect(Math.abs(rgb.b - b)).toBeLessThan(1);
+  });
+
+  it('hex/hsl helpers round-trip canonical colors', () => {
+    const hsl = hexToHsl('#e63946');
+    expect(hslToHex(hsl.h, hsl.s, hsl.l)).toBe('#e63946');
+    expect(hslToHex(0, 0, 0.5)).toBe('#808080');
   });
 
   it('jittered color premultiplies alpha', () => {
@@ -257,5 +350,60 @@ describe('layoutSchema', () => {
 
   it('null input returns null', () => {
     expect(validateLayout(null)).toBeNull();
+  });
+});
+
+describe('undo memory budget', () => {
+  function makeHarness(maxBytes) {
+    const layerManager = {
+      width: 64,
+      height: 64,
+      onStructureChange: null,
+      readLayerPixels: null,
+      writeLayerPixels: null,
+    };
+    const undo = new UndoManager({ renderer: null, layerManager, maxSteps: 50, maxBytes });
+    undo.readPatch = (texture, rect) => new Uint8Array(rect.w * rect.h * 4);
+    return undo;
+  }
+
+  function capturePatch(undo) {
+    const layer = { id: 'layer-1' };
+    undo.beginStroke();
+    undo.expandDirty(32, 32, 5);
+    undo.captureStrokePatch(layer, 'before');
+    undo.captureStrokePatch(layer, 'after');
+    undo.endStrokeCapture();
+  }
+
+  it('derives a bounded budget from device memory', () => {
+    const mib = 1024 * 1024;
+    expect(undoMemoryBudgetBytes(2)).toBe(96 * mib);
+    expect(undoMemoryBudgetBytes(4)).toBe(160 * mib);
+    expect(undoMemoryBudgetBytes(8)).toBe(200 * mib);
+    expect(undoMemoryBudgetBytes(undefined)).toBe(160 * mib);
+  });
+
+  it('evicts oldest pixel patches when the byte budget is exceeded', () => {
+    // A 10x10 RGBA patch is 400 bytes; before+after makes each stroke 800.
+    const undo = makeHarness(1000);
+    capturePatch(undo);
+    expect(undo.undoStack.length).toBe(1);
+    expect(undo.estimateMemoryBytes()).toBe(800);
+    capturePatch(undo);
+    expect(undo.undoStack.length).toBe(1);
+    expect(undo.estimateMemoryBytes()).toBe(800);
+    expect(estimateUndoEntryBytes(undo.undoStack[0])).toBe(800);
+  });
+
+  it('count-cap eviction releases pixel references', () => {
+    const undo = makeHarness(10 * 1024 * 1024);
+    undo.setMaxSteps(1);
+    capturePatch(undo);
+    const first = undo.undoStack[0];
+    capturePatch(undo);
+    expect(undo.undoStack.length).toBe(1);
+    expect(first.beforePixels).toBeNull();
+    expect(first.afterPixels).toBeNull();
   });
 });

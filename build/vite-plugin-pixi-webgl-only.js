@@ -9,6 +9,12 @@ const STUBS = [
   // Canvas2D renderer lives outside rendering/ in v8
   /rendering\/renderers\/canvas\/CanvasRenderer/,
   /renderers\/canvas\/CanvasRenderer/,
+  // Pixi registers environment extensions whose dynamic browserAll /
+  // webworkerAll imports are never executed when skipExtensionImports /
+  // manageImports is false. Stubbing the extension modules prevents Rollup
+  // from emitting those unreachable environment chunks at all.
+  /environment-browser\/browserExt/,
+  /environment-webworker\/webworkerExt/,
 ];
 
 export function pixiWebglOnlyPlugin() {
@@ -18,7 +24,8 @@ export function pixiWebglOnlyPlugin() {
     enforce: 'pre',
     async resolveId(source, importer) {
       if (!importer || !importer.includes('pixi.js')) return null;
-      if (!source.includes('Renderer') && !source.includes('WebGPU')) return null;
+      const candidate = source.includes('Renderer') || source.includes('WebGPU') || source.includes('browserExt') || source.includes('webworkerExt');
+      if (!candidate) return null;
       // Lazily resolve the candidate target so we can inspect its real path.
       const resolved = await this.resolve(source, importer, { skipSelf: true });
       const id = resolved && resolved.id ? resolved.id : null;
@@ -35,7 +42,16 @@ export function pixiWebglOnlyPlugin() {
     },
     load(id) {
       if (id.startsWith('\0pixi-stub:')) {
-        return 'export const WebGPURenderer = undefined;\nexport const CanvasRenderer = undefined;\nexport default undefined;\n';
+        return [
+          'export const WebGPURenderer = undefined;',
+          'export const CanvasRenderer = undefined;',
+          // Inert environment extensions: test=false means they are safe even
+          // if accidental future code enables Pixi environment imports.
+          "const environmentExt = { extension: { type: 'environment', name: 'stub', priority: -1 }, test: () => false, load: async () => {} };",
+          'export const browserExt = environmentExt;',
+          'export const webworkerExt = environmentExt;',
+          'export default undefined;',
+        ].join('\n');
       }
       return null;
     },

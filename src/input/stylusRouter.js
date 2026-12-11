@@ -2,20 +2,29 @@
 // aspect-remapped and native OS hit-testing no longer matches the visual
 // cursor. We render a virtual cursor reticle at the remapped position and
 // manually hit-test UI elements with elementsFromPoint, forwarding events
-// to them synthetically. Mouse/touch bypass remapping entirely.
-import { computeTabletTransform, mapNormalized, activeAreaRect, screenMmFromDiagonal } from './tabletMapper.js';
+// to them synthetically. Touch bypasses remapping; mouse can opt in through
+// the calibration panel's desktop test mode.
+import {
+  computeTabletTransform, mapNormalized, activeAreaRect, screenMmFromDiagonal,
+  rotateInputNormalized,
+} from './tabletMapper.js';
+import { chooseShortcutBand, classifyShortcutPoint } from './tabletShortcuts.js';
 
 export class StylusRouter {
   /**
-   * @param {object} deps { root, uiStage, getTabletCfg: () => tablet settings }
+   * @param {object} deps { root, uiStage, getTabletCfg, onShortcutTap, onShortcutSlider }
    */
-  constructor({ root, uiStage, getTabletCfg }) {
+  constructor({ root, uiStage, getTabletCfg, onShortcutTap = null, onShortcutSlider = null }) {
     this.root = root;
     this.uiStage = uiStage;
     this.getTabletCfg = getTabletCfg;
+    this.onShortcutTap = onShortcutTap;
+    this.onShortcutSlider = onShortcutSlider;
     this._transform = null;
     this._cursor = null;
     this._uiDragTarget = null;
+    this._shortcutDrag = null;
+    this._logicalScratch = { x: 0, y: 0 };
     this.onActiveAreaChange = null;
   }
 
@@ -53,6 +62,7 @@ export class StylusRouter {
       mode: cfg.mode,
       alignX: cfg.alignX,
       alignY: cfg.alignY,
+      rotationDeg: cfg.rotationDeg,
     });
   }
 
@@ -70,6 +80,24 @@ export class StylusRouter {
     if (!cfg || !cfg.enabled) return null;
     const t = this._getTransform();
     return activeAreaRect(t, window.innerWidth, window.innerHeight);
+  }
+
+  /** Raw screen position -> logical post-rotation normalized tablet point. */
+  _logicalTabletPoint(clientX, clientY) {
+    const t = this._getTransform();
+    const xn = clientX / Math.max(1, window.innerWidth);
+    const yn = clientY / Math.max(1, window.innerHeight);
+    const logical = rotateInputNormalized(t.rotationDeg, xn, yn, this._logicalScratch);
+    return { transform: t, u: logical.x, v: logical.y };
+  }
+
+  _shortcutHit(clientX, clientY) {
+    const cfg = this.getTabletCfg();
+    if (!cfg || !cfg.shortcutsEnabled) return null;
+    const { transform, u, v } = this._logicalTabletPoint(clientX, clientY);
+    const band = chooseShortcutBand(cfg, transform);
+    const hit = classifyShortcutPoint(band, u, v);
+    return hit ? { ...hit, band, transform, u, v } : null;
   }
 
   _hitTestUI(x, y) {
@@ -106,9 +134,25 @@ export class StylusRouter {
     el.dispatchEvent(ev);
   }
 
-  /** pen/mouse pointerdown. Returns 'ui' if consumed by interface, else 'canvas'. */
+  /** pen/mouse pointerdown. Returns 'ui'/'shortcut' if consumed, else 'canvas'. */
   routeDown(e) {
     if (!this.isActive(e.pointerType)) return 'canvas';
+
+    // Shortcut bands live in physical tablet space and must be classified
+    // before either screen remapping or UI hit-testing. They are intentionally
+    // unreachable canvas/UI space once enabled.
+    const shortcut = this._shortcutHit(e.clientX, e.clientY);
+    if (shortcut) {
+      this._shortcutDrag = {
+        ...shortcut,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        moved: false,
+      };
+      this.hideCursor();
+      return 'shortcut';
+    }
+
     const p = this.remapScreenPoint(e.clientX, e.clientY, e.pointerType);
     this._moveCursor(p.x, p.y);
     const target = this._hitTestUI(p.x, p.y);
@@ -129,8 +173,31 @@ export class StylusRouter {
     this._moveCursor(p.x, p.y);
   }
 
-  /** pen/mouse move during active UI drag; called by input controller. */
+  /** pen/mouse move during active UI or shortcut-band drag. */
   routeMoveDuringUiDrag(e) {
+    if (this._shortcutDrag) {
+      const drag = this._shortcutDrag;
+      if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 6) {
+        drag.moved = true;
+      }
+      if (drag.moved) {
+        const { u, v } = this._logicalTabletPoint(e.clientX, e.clientY);
+        const band = drag.band;
+        const cu = Math.max(band.u0, Math.min(band.u1, u));
+        const cv = Math.max(band.v0, Math.min(band.v1, v));
+        const hit = classifyShortcutPoint(band, cu, cv);
+        if (hit) {
+          this.onShortcutSlider?.({
+            side: drag.side,
+            zone: drag.zone, // zone is locked at touchdown for the whole drag
+            value: hit.along,
+            across: hit.across,
+            phase: 'move',
+          });
+        }
+      }
+      return;
+    }
     if (!this._uiDragTarget) return;
     const p = this.remapScreenPoint(e.clientX, e.clientY, e.pointerType);
     this._moveCursor(p.x, p.y);
@@ -139,6 +206,27 @@ export class StylusRouter {
 
   routeUp(e) {
     if (!this.isActive(e.pointerType)) return 'canvas';
+    if (this._shortcutDrag) {
+      const drag = this._shortcutDrag;
+      this._shortcutDrag = null;
+      if (!drag.moved) {
+        this.onShortcutTap?.({ side: drag.side, zone: drag.zone });
+      } else {
+        const { u, v } = this._logicalTabletPoint(e.clientX, e.clientY);
+        const band = drag.band;
+        const cu = Math.max(band.u0, Math.min(band.u1, u));
+        const cv = Math.max(band.v0, Math.min(band.v1, v));
+        const hit = classifyShortcutPoint(band, cu, cv);
+        this.onShortcutSlider?.({
+          side: drag.side,
+          zone: drag.zone,
+          value: hit ? hit.along : 0,
+          across: hit ? hit.across : 0,
+          phase: 'end',
+        });
+      }
+      return 'shortcut';
+    }
     const p = this.remapScreenPoint(e.clientX, e.clientY, e.pointerType);
     this._moveCursor(p.x, p.y);
     if (this._uiDragTarget) {
@@ -155,9 +243,16 @@ export class StylusRouter {
     return 'canvas';
   }
 
-  /** Whether a UI drag is in progress (input controller queries per move). */
+  /** Whether a UI or shortcut-band drag is in progress. */
   get uiDragging() {
-    return !!this._uiDragTarget;
+    return !!this._uiDragTarget || !!this._shortcutDrag;
+  }
+
+  /** Drop in-flight routed drag state without synthesizing pointerup/click. */
+  reset() {
+    this._uiDragTarget = null;
+    this._shortcutDrag = null;
+    this.hideCursor();
   }
 
   _moveCursor(x, y) {

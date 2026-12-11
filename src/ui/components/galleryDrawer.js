@@ -3,7 +3,7 @@
 import { el, icon, iconBtn } from '../dom.js';
 import { CANVAS_PRESETS } from '../../state/defaults.js';
 
-export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, listArtworks, onClose }) {
+export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, onRename, listArtworks, onClose }) {
   const drawer = el('div', { class: 'tp-gallery' });
   uiStage.append(drawer);
   let open = false;
@@ -21,7 +21,7 @@ export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, l
     drawer.textContent = '';
     const head = el('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } }, [
       el('h2', { text: 'Gallery', style: { flex: '1', margin: '0', fontSize: '20px' } }),
-      iconBtn('close', { title: 'Close gallery', onClick: () => hide() }),
+      iconBtn('close', { title: 'Close gallery', cls: 'tp-btn--close-gallery', onClick: () => hide() }),
     ]);
     drawer.append(head);
 
@@ -30,7 +30,7 @@ export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, l
     const presetRow = el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } });
     for (const preset of CANVAS_PRESETS) {
       const btn = el('button', {
-        class: 'tp-format-btn',
+        class: `tp-format-btn tp-format-btn--preset-${preset.id}`,
         type: 'button',
         style: { flex: '0 0 auto', padding: '9px 13px' },
         'data-ui': 'button',
@@ -61,37 +61,81 @@ export function createGallery({ uiStage, onOpen, onNew, onDuplicate, onDelete, l
         img.src = art.thumbUrl;
         liveThumbUrls.push(art.thumbUrl);
       }
-      const card = el('button', { class: 'tp-art-card', type: 'button', 'data-ui': 'button' }, [
+      const titleEl = el('div', { text: art.name || 'Untitled' });
+      const card = el('div', { class: 'tp-art-card', role: 'button', tabIndex: 0, 'data-ui': 'button' }, [
         img,
         el('div', { class: 'tp-art-meta' }, [
-          el('div', { text: art.name || 'Untitled' }),
+          titleEl,
           el('div', { class: 'tp-art-dims', text: `${art.width} × ${art.height}` }),
         ]),
         el('div', { class: 'tp-art-actions' }, [
+          smallAction('pencil', 'Rename artwork', (e) => {
+            e.stopPropagation();
+            startArtworkRename(art, titleEl);
+          }, 'tp-btn--rename-artwork'),
           smallAction('copy', 'Duplicate', (e) => {
             e.stopPropagation();
             onDuplicate?.(art.id);
-          }),
+          }, 'tp-btn--duplicate-artwork'),
           smallAction('trash', 'Delete', (e) => {
             e.stopPropagation();
             if (confirm(`Delete "${art.name}"?`)) {
               onDelete?.(art.id);
               render();
             }
-          }),
+          }, 'tp-btn--delete-artwork'),
         ]),
       ]);
-      card.addEventListener('click', () => {
+      const openCard = () => {
         onOpen?.(art.id);
         hide();
+      };
+      card.addEventListener('click', openCard);
+      card.addEventListener('keydown', (e) => {
+        if (e.target !== card) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openCard();
+        }
       });
       grid.append(card);
     }
     drawer.append(grid);
   }
 
-  function smallAction(iconId, title, onClick) {
-    const btn = iconBtn(iconId, { title, onClick });
+  function startArtworkRename(art, titleEl) {
+    const input = el('input', {
+      class: 'tp-text-input tp-art-rename',
+      value: art.name || 'Untitled',
+      maxlength: 80,
+      'data-ui': 'input',
+    });
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let settled = false;
+    const commit = async () => {
+      if (settled) return;
+      settled = true;
+      const name = input.value.trim();
+      if (name && name !== art.name) await onRename?.(art.id, name);
+      render();
+    };
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') commit();
+      if (e.key === 'Escape') {
+        settled = true;
+        render();
+      }
+    });
+    input.addEventListener('blur', commit);
+  }
+
+  function smallAction(iconId, title, onClick, cls = '') {
+    const btn = iconBtn(iconId, { title, onClick, cls });
     btn.style.width = '30px';
     btn.style.height = '30px';
     return btn;

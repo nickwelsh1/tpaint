@@ -66,6 +66,19 @@ export class InputController {
     if (canvas) canvas.classList.toggle('tp-pan-cursor', !!on);
   }
 
+  /** Drop all in-flight pointer/gesture state without firing stroke callbacks. */
+  reset() {
+    this._activeDrawPointer = null;
+    this._gestureTouches.clear();
+    this._touchCount = 0;
+    this._drawing = false;
+    this._downPos = null;
+    this._moved = false;
+    this._panDrag = null;
+    this.stylusRouter.reset?.();
+    this.gestures.reset?.();
+  }
+
   _onWheel(e) {
     if (!this.enabled) return;
     if (e.target && e.target.id !== 'tpaint-canvas') return; // let UI panels scroll
@@ -115,7 +128,7 @@ export class InputController {
     // Route pen/mouse through the stylus router (tablet remap + UI hit test)
     if (e.pointerType !== 'touch' || this._touchCount === 1) {
       const routed = this.stylusRouter.routeDown(e);
-      if (routed === 'ui') {
+      if (routed === 'ui' || routed === 'shortcut') {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -232,7 +245,7 @@ export class InputController {
     // Route pen/mouse up through stylus router for UI drag completion.
     if (e.pointerType !== 'touch') {
       const routed = this.stylusRouter.routeUp(e);
-      if (routed === 'ui') {
+      if (routed === 'ui' || routed === 'shortcut') {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -249,7 +262,7 @@ export class InputController {
       const p = this._toCanvasPoint(e);
       this.onTapTool(p, this._ctxFor(e));
     }
-    if (this.onStrokeEnd) this.onStrokeEnd({ cancelled: false, pointerType: e.pointerType });
+    if (this.onStrokeEnd) this.onStrokeEnd({ ...this._ctxFor(e), cancelled: false });
     if (e.target && e.target.id === 'tpaint-canvas') e.preventDefault();
   }
 

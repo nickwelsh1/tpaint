@@ -6,8 +6,17 @@ Mobile-first browser painting app. Plain ES modules JavaScript + modern CSS. No 
 - `pnpm dev` — dev server
 - `pnpm build` — production build (must stay green)
 - `pnpm test` — Vitest unit tests (`tests/unit/`)
-- `pnpm test:e2e` — Playwright browser e2e (`tests/e2e/smoke.mjs` + `features.mjs`); auto-starts dev server on port 5199
+- `pnpm test:e2e` — Playwright browser smoke e2e (`tests/e2e/smoke.mjs`); auto-starts dev server on port 5199
+- `node tests/e2e/features.mjs` — feature/browser regression e2e (same runner/port)
 - `node tests/e2e/gestures.mjs` — gesture/rotation/snap e2e (synthetic PointerEvents)
+
+## Verification policy (user-requested: do not over-test)
+E2E suites cost 30s-4min each; running all of them after every change stalls progress.
+Tiered approach — follow strictly:
+1. EVERY change: `pnpm test` + `pnpm build` (~4s total).
+2. EVERY change: ONE targeted verification of the actual behaviour (live browser probe via Playwright MCP, or a focused throwaway script) sized to the change.
+3. Full e2e suites ONLY when the change touches input/stroke/undo/persistence/render pipelines (what e2e actually exercises), or once before committing as a gate.
+4. UI-only changes (panels, sheets, layout, sliders, CSS): targeted DOM verification only, no e2e.
 
 ## Hard-won PixiJS v8 facts (do not regress)
 - **Custom GLSL shaders must begin with `#version 300 es`** or Pixi compiles them in ES 1.0 compatibility mode (defines `in`→`varying` etc.), where `fwidth` does not exist and compile fails cryptically.
@@ -15,12 +24,13 @@ Mobile-first browser painting app. Plain ES modules JavaScript + modern CSS. No 
 - Pixi render textures store pixels **top-down in GL memory** (projection flips on render), so `gl.readPixels(x, y, ...)` with Pixi-space coords round-trips correctly with sprite-based writes — no manual Y-flip. The undo system relies on this.
 - Mesh constructor is object form: `new Mesh({ geometry, shader })`.
 - Render pipes present at runtime can be inspected via `renderer.renderPipes` keys.
+- Do not copy layer textures by mutating a live scene sprite's visibility/alpha and rendering it directly: Pixi render-group display state can remain cached and hidden layers copy blank. Use a neutral unparented stamp `Sprite` in a temporary `Container` (see `layerManager.duplicateLayer`).
 
 ## Environment quirks (this machine)
 - **@playwright/test runner hangs on Node 26** (`module.register` deprecation). E2E tests drive the Playwright *library API* directly via `tests/e2e/runner.mjs` — do not use `playwright test`.
 - **Playwright browser downloads stall** on this machine; tests use system Chrome via `chromium.launch({ channel: 'chrome' })` (Edge automation exits instantly — Chrome works).
 - Git Bash shell: heredocs for large files are unreliable (silent truncation) — write files with the write tool instead. Python heredocs mangle non-ASCII (cp1252); always use `io.open(..., encoding='utf-8')` and never write unicode arrows/em-dashes via heredoc python.
-- Debug/test hooks live on `window.__tpaint` (see end of `src/main.js`): `ready`, `undo()`, `redo()`, `probePaintedPixels()`, `layerCount()`, `addLayer()`, `saveNow()`, `cameraState()` — needed by tests, keep them.
+- Debug/test hooks live on `window.__tpaint` (see end of `src/main.js`): `ready`, `undo()`, `redo()`, `probePaintedPixels()`, `layerCount()`, `addLayer()`, `saveNow()`, `cameraState()`, `inputEnabled()` — needed by tests, keep them.
 
 ## Startup flow
 - Gallery drawer auto-opens on every boot (`openGalleryOnBoot` in main.js): user picks a size preset or continues a previous artwork. A pristine screen-fit fallback doc is created underneath so closing the drawer is safe; pristine docs are silently discarded when switching (`discardIfPristine`, tracked via `docHasContent`).
@@ -42,9 +52,18 @@ Mobile-first browser painting app. Plain ES modules JavaScript + modern CSS. No 
 - **Structural undo entries must be self-sufficient**: redo paths (`layer-delete-inverse`, `layer-merge-inverse`) re-capture pixels/meta/index from the LIVE layer before mutating, because the returned undo entry must survive arbitrary undo↔redo bouncing. Never store `snapshot: null` placeholders — that was the crash.
 - **Continuous-op coalescing** lives in `undoManager.recordStructure` (1s window, same layer): opacity-only `layer-props` and `layer-reorder` merge into one entry keeping FIRST before / latest after. Discrete toggles (visibility etc.) must never coalesce — rapid double-toggles would collapse into no-op entries.
 - **Persistence flush encodes ALL dirty layers** whenever any save for the artwork runs — filtering by queued layer ids silently dropped undo/redo pixel writes (they mark layers dirty with no layerId in the queue). `dirtySinceSave` is the single source of truth.
+- Undo memory is byte-budgeted (`undoMemoryBudgetBytes`, 96–200MiB depending on `navigator.deviceMemory`) in addition to the user stroke-count cap. `_enforceMemoryBudget()` must release evicted pixel arrays; do not reintroduce unbounded full-layer captures without accounting them in `estimateUndoEntryBytes`.
+- Layer thumbnails and navigator previews must use `textureToScaledCanvas` / `compositeFlatScaledCanvas` so only 44×44 or ≤112px targets are read back. Never call full-resolution `textureToCanvas` in the post-stroke thumbnail path.
+- WebGL context loss is non-recoverable for GPU-only RenderTexture contents even though Pixi reinitializes the GL context. Input/render/persistence encode paths pause on `tpaint:context-lost`; after `webglcontextrestored`, recovery must reload persisted pixels through `openArtwork()` rather than trying to reuse the old textures.
 
 ## Known gaps / follow-ups
-- Bundle: entry chunk is ~145KB gz (at target), but a second ~100KB gz chunk exists — audit whether it loads eagerly; consider further pixi tree-shaking. `browserAll`/`webworkerAll` chunks are emitted due to pixi's dynamic env imports despite `manageImports:false`.
+- Bundle audit: unreachable Pixi `browserAll`/`webworkerAll` environment chunks are now stubbed out by `build/vite-plugin-pixi-webgl-only.js`. Remaining lazy chunks are fflate (`browser-*.js`, artpack import/export) and ag-psd (`index-*.js`, PSD export). Production startup was network-audited on 2026-12-11: only the entry JS chunk loads before interaction, so do not treat those lazy chunks as startup cost.
 - Undo entries for pixel patches pass through unswapped by design (undo writes beforePixels, redo writes afterPixels) — verified byte-exact by e2e.
 - Structural undo (merge/delete/add bouncing) now has e2e coverage in `tests/e2e/features.mjs` ("structural undo/redo bouncing") — extend it when adding new structural op types.
 - Gesture tap/pinch disambiguation thresholds are covered by `tests/e2e/gestures.mjs` (7 tap/cancel tests) — expand those BEFORE retuning any TAP_MAX/CAM_EPSILON constants.
+
+## Service worker (critical — read before debugging "impossible" bugs)
+- `public/sw.js` is **network-first for everything except hashed `/assets/*` build files**. NEVER make dev modules or HTML cache-first: a controlled tab keeps a zombie worker alive indefinitely, so cache-first freezes the user at a stale build while the source moves on — every subsequent bug report becomes unreproducible. This actually happened (the phantom canvas-flip + merged color button of Dec 2026 were stale-build artifacts).
+- Dev mode additionally unregisters the SW entirely via inline bailout in `index.html` (must be inline — the SW may serve a stale main.js, so main.js cannot be trusted to clean itself up). Production keeps the SW for offline support.
+- Browsers fetch sw.js updates bypassing the old worker, so self-healing is automatic within a reload or two — but ONLY if sw.js itself is sane. The fetch-handler design above is the invariant.
+- Symptom detector: if the user reports UI/behavior that does not match the current source AT ALL (buttons that no longer exist, fixed bugs reappearing), suspect the stale-SW state first: check `navigator.serviceWorker.getRegistrations()` + whether the DOM has classes added in recent commits.

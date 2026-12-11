@@ -24,6 +24,7 @@ export function buildLayersPanel(body, ctx) {
 
     const visBtn = iconBtn(layer.visible ? 'eye' : 'eye-off', {
       title: 'Toggle visibility',
+      cls: 'tp-layers-panel__vis-btn',
       onClick: () => {
         layerManager.setLayerProps(layer.id, { visible: !layer.visible });
         render();
@@ -33,6 +34,7 @@ export function buildLayersPanel(body, ctx) {
 
     const alphaLockBtn = iconBtn('alpha-lock', {
       title: 'Alpha lock',
+      cls: 'tp-layers-panel__alpha-lock-btn',
       onClick: () => {
         layerManager.setLayerProps(layer.id, { alphaLock: !layer.alphaLock });
         render();
@@ -42,6 +44,7 @@ export function buildLayersPanel(body, ctx) {
 
     const clipBtn = iconBtn('clipping-mask', {
       title: 'Clipping mask',
+      cls: 'tp-layers-panel__clip-btn',
       onClick: () => {
         layerManager.setLayerProps(layer.id, { clipping: !layer.clipping });
         render();
@@ -49,13 +52,19 @@ export function buildLayersPanel(body, ctx) {
     });
     clipBtn.classList.toggle('is-on', layer.clipping);
 
+    const nameEl = el('div', { class: 'tp-layer-name', text: layer.name });
+    const renameBtn = iconBtn('pencil', {
+      title: 'Rename layer',
+      cls: 'tp-layer-rename',
+      onClick: () => startLayerRename(layer, nameEl),
+    });
     const rowEl = el('div', {
       class: `tp-layer-row${layer.id === layerManager.activeLayerId ? ' is-active' : ''}`,
     }, [
       el('span', { class: 'tp-layer-drag', dataset: { ui: 'drag-handle' } }, [icon('drag-handle')]),
       thumb,
       el('div', { style: { flex: '1', minWidth: '0' } }, [
-        el('div', { class: 'tp-layer-name', text: layer.name }),
+        el('div', { class: 'tp-layer-name-row' }, [nameEl, renameBtn]),
         renderLayerControls(layer),
       ]),
       visBtn,
@@ -100,6 +109,37 @@ export function buildLayersPanel(body, ctx) {
     return rowEl;
   }
 
+  function startLayerRename(layer, nameEl) {
+    const input = el('input', {
+      class: 'tp-text-input tp-layer-rename-input',
+      value: layer.name,
+      maxlength: 64,
+      'data-ui': 'input',
+    });
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let settled = false;
+    const commit = () => {
+      if (settled) return;
+      settled = true;
+      const name = input.value.trim();
+      if (name && name !== layer.name) layerManager.setLayerProps(layer.id, { name });
+      render();
+    };
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') commit();
+      if (e.key === 'Escape') {
+        settled = true;
+        render();
+      }
+    });
+    input.addEventListener('blur', commit);
+  }
+
   function renderLayerControls(layer) {
     const wrap = el('div', { style: { display: 'flex', gap: '6px', marginTop: '4px', alignItems: 'center' } });
     const blend = el('select', { class: 'tp-select', style: { flex: '0 0 92px', fontSize: '11px' } });
@@ -134,22 +174,27 @@ export function buildLayersPanel(body, ctx) {
   const toolbar = el('div', { class: 'tp-row', style: { gap: '4px' } }, [
     iconBtn('plus', {
       title: 'Add layer',
+      cls: 'tp-btn--layer-add',
       onClick: () => { layerManager.addLayer(); render(); refreshThumbnails?.(); },
     }),
     iconBtn('copy', {
       title: 'Duplicate layer',
+      cls: 'tp-btn--layer-duplicate',
       onClick: () => { layerManager.duplicateLayer(layerManager.activeLayerId); render(); },
     }),
     iconBtn('layer-merge', {
       title: 'Merge down',
+      cls: 'tp-btn--layer-merge',
       onClick: () => { layerManager.mergeDown(layerManager.activeLayerId); render(); },
     }),
     iconBtn('marching-ants', {
       title: 'Select from layer alpha (or Ctrl+Click layer)',
+      cls: 'tp-btn--select-from-layer',
       onClick: () => onSelectFromLayer?.(layerManager.activeLayerId),
     }),
     iconBtn('trash', {
       title: 'Delete layer',
+      cls: 'tp-btn--layer-delete',
       onClick: () => { layerManager.deleteLayer(layerManager.activeLayerId); render(); },
     }),
   ]);

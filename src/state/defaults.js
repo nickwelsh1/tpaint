@@ -111,8 +111,11 @@ export const LAYOUT_PRESETS = [
 
 export const DEFAULT_TABLET = {
   enabled: false,
+  presetId: 'wacom-one-small',
   widthMm: 152,
   heightMm: 95,
+  unit: 'mm', // display unit only; widthMm/heightMm are canonical storage
+  rotationDeg: 0, // physical tablet rotation clockwise: 0 | 90 | 180 | 270
   screenDiagonalInches: 15.6,
   mode: 'fit-inside', // fit-inside | fit-width | fit-height | exact-1to1
   alignX: 0.5,
@@ -120,6 +123,13 @@ export const DEFAULT_TABLET = {
   showActiveArea: true,
   constrainUi: false,
   mouseTestMode: false, // treat mouse as stylus for desktop testing
+  shortcutsEnabled: false,
+  shortcutBand: 'auto', // auto | left | right | top | bottom
+  shortcutZones: [
+    { tap: 'undo', slider: 'brush-size' },
+    { tap: 'redo', slider: 'brush-opacity' },
+    { tap: 'fit-screen', slider: 'color-saturation' },
+  ],
 };
 
 export const DEFAULT_GRID = {
@@ -157,6 +167,7 @@ export const DEFAULT_SETTINGS = {
   activeBrushId: 'block-oil',
   activeTool: 'brush',  // brush | eraser | line | fill | select-rect | select-lasso | wand | alchemy
   color: DEFAULT_COLOR,
+  selectionMode: 'replace', // replace | add | subtract — mobile selection-mode control
   layoutPresetId: null,
   palmRejection: true,
 };
@@ -171,6 +182,14 @@ export const CANVAS_PRESETS = [
   { id: 'a4', name: 'A4 300dpi', width: 2480, height: 3508 },
   { id: 'custom', name: 'Custom…', width: -1, height: -1 },
 ];
+
+// Brush size ceiling: scales with the viewport so a brush can cover a
+// meaningful fraction of the screen for big blocking-in strokes, hard-capped
+// at 1024px, never below the historical 128px ceiling on tiny windows.
+export function maxBrushSize() {
+  const longest = Math.max(window.innerWidth, window.innerHeight);
+  return Math.min(1024, Math.max(128, Math.round(longest * 0.5)));
+}
 
 export function resolveScreenFitSize(maxEdge) {
   const w = Math.max(320, window.innerWidth);

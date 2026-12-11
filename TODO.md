@@ -92,7 +92,7 @@ Core painting/editing behavior that does not match how artists expect tools to w
   - `stampSymmetryFanout` in `main.js` is dead code; `BrushEngine` ignores `symmetry` completely, and the pivot gizmo hides whenever `activeTool !== 'alchemy'`.
   - **Expected (Procreate Drawing Assist / Krita Multibrush / IbisPaint Symmetry):** Symmetry (mirror H/V and radial kaleidoscope) should work with *all* brushes and the eraser, and have a clear on-canvas guide line for the mirror axis(es), not just a lone center dot.
 
-- [ ] **Brush Panel Size slider has no effect & editing any built-in brush mutates defaults** (`src/main.js:228,859-872`, `src/ui/components/brushPanel.js:120`)
+- [x] **Brush Panel Size slider has no effect & editing any built-in brush mutates defaults** — FIXED 2026-12-11: copy-on-write forks a custom brush before mutation; size slider syncs with the active brush; panel rebuilds live on external selection changes (`src/main.js`, `src/ui/components/brushPanel.js`) (`src/main.js:228,859-872`, `src/ui/components/brushPanel.js:120`)
   - `getEffectiveBrush()` overrides `base.size = sliderSizePx`, ignoring `brush.size` edited in Brush Panel -> Tip.
   - `updateBrush()` calls `Object.assign(brush, partial)` *before* checking `if (brush.builtin)`, mutating the shared `DEFAULT_BRUSHES` object in place AND spawning un-deletable `Brush*` copies on every slider touch.
   - **Fix:** Sync `sliderSizePx` <-> Brush Panel Size slider (and persist `sliderSizePx` / `sliderOpacity`); copy-on-write *before* mutating; add Delete / Reset for custom brushes. Increase max brush size beyond `128px` (e.g., `512px` or scaled to canvas size — 128px is tiny on 2048px/A4 canvases).
@@ -127,7 +127,7 @@ Core painting/editing behavior that does not match how artists expect tools to w
   - `snapZoomToFit` checks closeness to *multiples* of 90° (`offQuarter <= oneStep`), then hardcodes `this.rotation = 0` instead of `Math.round(turns) * quarter`, whipping 90°/180°/270° rotated canvases back upright.
   - `snapToEdges` and `snapZoomToFit` add `this.x += dx` directly without accounting for `this.flipX`, pushing flipped canvases *away* from the viewport edge.
 
-- [ ] **Right-click and middle-click start painting strokes** (`src/input/inputController.js:52-99`)
+- [x] **Right-click and middle-click start painting strokes** — FIXED 2026-12-11 (batch 1): non-left mouse buttons never start strokes; middle-drag pans the camera (`src/input/inputController.js:118-119`) (`src/input/inputController.js:52-99`)
   - `_onDown` does not check `e.button === 0` for mouse pointers. Right-clicking (or middle-click panning habit from Krita/Blender) draws a stroke.
   - **Fix:** Only start strokes on primary button (`e.button === 0`); optionally map middle-click drag to canvas pan.
 
@@ -245,7 +245,7 @@ Features expected by desktop/tablet artists and export fidelity issues.
   - Gallery cards and brush preset cells nest `<button>` action icons inside an outer `<button>`, which is invalid HTML and causes inconsistent click/focus behavior across browsers.
   - Add `:focus-visible` outlines and `aria-pressed` on toggle buttons.
 
-- [x] **Code cleanup & bundle follow-ups** — FIXED 2026-12-11: duplicate persistence assignments and the dead line-tool icon removed; Pixi environment-extension stubs eliminate unreachable `browserAll`/`webworkerAll` chunks while fflate/ag-psd stay lazy; requested undo/structural/pinch/multitouch e2e coverage is present (`build/vite-plugin-pixi-webgl-only.js`, `tests/e2e/features.mjs`, `tests/e2e/gestures.mjs`)
+- [x] **Code cleanup & bundle follow-ups** — FIXED 2026-12-11: duplicate persistence assignments and the dead line-tool icon removed; Pixi environment-extension stubs eliminate unreachable `browserAll`/`webworkerAll` chunks while fflate/ag-psd stay lazy; requested undo/structural/pinch/multitouch e2e coverage is present; production startup network audit confirms only the entry JS chunk loads before interaction (`build/vite-plugin-pixi-webgl-only.js`, `tests/e2e/features.mjs`, `tests/e2e/gestures.mjs`)
   - Remove duplicate `persistence.encodeLayer` and `persistence.getDirtyLayers` assignments (`src/main.js:686-703`).
   - Remove dead `line-tool` icon (shift-constrain straight lines DROPPED 2026-12-11, cherry-pick decision).
   - Audit the secondary ~100KB gz Pixi chunk (`browserAll`/`webworkerAll` dynamic imports) noted in `AGENTS.md`.

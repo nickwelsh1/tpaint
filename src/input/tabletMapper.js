@@ -5,13 +5,78 @@
 // Proportions computes scale (Sx, Sy) + offset (Ox, Oy) so 1mm of physical
 // stylus travel equals the same on-screen distance in both axes.
 
+/** Normalize any degree value to the supported quarter-turn orientations. */
+export function normalizeRotationDeg(deg = 0) {
+  const quarter = Math.round((Number(deg) || 0) / 90) * 90;
+  return ((quarter % 360) + 360) % 360;
+}
+
+/** Logical tablet dimensions after physically rotating the tablet. */
+export function rotatedTabletSize(widthMm, heightMm, rotationDeg = 0) {
+  const rotation = normalizeRotationDeg(rotationDeg);
+  return rotation === 90 || rotation === 270
+    ? { widthMm: heightMm, heightMm: widthMm, rotationDeg: rotation }
+    : { widthMm, heightMm, rotationDeg: rotation };
+}
+
+/**
+ * Rotate normalized raw tablet coordinates into logical screen-oriented
+ * tablet coordinates. Tablet hardware axes remain fixed when the user
+ * physically rotates the device; this normalizes that quarter-turn before
+ * fit scaling. Positive rotation means the tablet was rotated clockwise.
+ */
+export function rotateInputNormalized(rotationDeg, x, y, out = { x: 0, y: 0 }) {
+  switch (normalizeRotationDeg(rotationDeg)) {
+    case 90:
+      out.x = 1 - y;
+      out.y = x;
+      break;
+    case 180:
+      out.x = 1 - x;
+      out.y = 1 - y;
+      break;
+    case 270:
+      out.x = y;
+      out.y = 1 - x;
+      break;
+    default:
+      out.x = x;
+      out.y = y;
+      break;
+  }
+  return out;
+}
+
+/** Inverse of rotateInputNormalized. */
+export function unrotateInputNormalized(rotationDeg, x, y, out = { x: 0, y: 0 }) {
+  switch (normalizeRotationDeg(rotationDeg)) {
+    case 90:
+      out.x = y;
+      out.y = 1 - x;
+      break;
+    case 180:
+      out.x = 1 - x;
+      out.y = 1 - y;
+      break;
+    case 270:
+      out.x = 1 - y;
+      out.y = x;
+      break;
+    default:
+      out.x = x;
+      out.y = y;
+      break;
+  }
+  return out;
+}
+
 /**
  * @param {object} cfg {
  *   widthMm, heightMm,           tablet physical active area
  *   screenW, screenH,            viewport CSS px
  *   screenWidthMm, screenHeightMm (optional, for exact-1to1)
  *   mode: 'fit-inside'|'fit-width'|'fit-height'|'exact-1to1',
- *   alignX, alignY  (0..1)
+ *   alignX, alignY  (0..1), rotationDeg (0/90/180/270 clockwise)
  * }
  */
 export function computeTabletTransform(cfg) {
@@ -19,7 +84,8 @@ export function computeTabletTransform(cfg) {
   if (!(widthMm > 0) || !(heightMm > 0) || !(screenW > 0) || !(screenH > 0)) {
     return identityTransform();
   }
-  const rTab = widthMm / heightMm;
+  const logicalSize = rotatedTabletSize(widthMm, heightMm, cfg.rotationDeg);
+  const rTab = logicalSize.widthMm / logicalSize.heightMm;
   const rScreen = screenW / screenH;
 
   let sx = 1;
@@ -37,8 +103,8 @@ export function computeTabletTransform(cfg) {
       const wmm = cfg.screenWidthMm;
       const hmm = cfg.screenHeightMm;
       if (!(wmm > 0) || !(hmm > 0)) return identityTransform();
-      sx = widthMm / wmm;
-      sy = heightMm / hmm;
+      sx = logicalSize.widthMm / wmm;
+      sy = logicalSize.heightMm / hmm;
       break;
     }
     case 'fit-inside':
@@ -55,11 +121,23 @@ export function computeTabletTransform(cfg) {
   // Exact-1to1 or fit modes can produce scale > 1 (tablet smaller than the
   // screen area it must cover) — that's fine, it means only part of the
   // tablet's range is used.
-  return buildTransform(sx, sy, cfg.alignX ?? 0.5, cfg.alignY ?? 0.5);
+  const t = buildTransform(sx, sy, cfg.alignX ?? 0.5, cfg.alignY ?? 0.5);
+  t.rotationDeg = logicalSize.rotationDeg;
+  t.logicalWidthMm = logicalSize.widthMm;
+  t.logicalHeightMm = logicalSize.heightMm;
+  t.sourceWidthMm = widthMm;
+  t.sourceHeightMm = heightMm;
+  return t;
 }
 
 function identityTransform() {
-  return buildTransform(1, 1, 0.5, 0.5);
+  const t = buildTransform(1, 1, 0.5, 0.5);
+  t.rotationDeg = 0;
+  t.logicalWidthMm = 1;
+  t.logicalHeightMm = 1;
+  t.sourceWidthMm = 1;
+  t.sourceHeightMm = 1;
+  return t;
 }
 
 function buildTransform(sx, sy, alignX, alignY) {
@@ -78,18 +156,19 @@ function buildTransform(sx, sy, alignX, alignY) {
   return { sx, sy, ox, oy };
 }
 
-/** Map normalized screen coords [0..1] through the transform. */
+/** Map normalized raw tablet coords [0..1] through rotation + transform. */
 export function mapNormalized(t, xn, yn, out = { x: 0, y: 0 }) {
-  out.x = xn * t.sx + t.ox;
-  out.y = yn * t.sy + t.oy;
+  const logical = rotateInputNormalized(t.rotationDeg, xn, yn, mapNormalized._logical || (mapNormalized._logical = { x: 0, y: 0 }));
+  out.x = logical.x * t.sx + t.ox;
+  out.y = logical.y * t.sy + t.oy;
   return out;
 }
 
 /** Inverse of mapNormalized (for visual overlay math / tests). */
 export function unmapNormalized(t, x, y, out = { x: 0, y: 0 }) {
-  out.x = (x - t.ox) / t.sx;
-  out.y = (y - t.oy) / t.sy;
-  return out;
+  const lx = (x - t.ox) / t.sx;
+  const ly = (y - t.oy) / t.sy;
+  return unrotateInputNormalized(t.rotationDeg, lx, ly, out);
 }
 
 /** Active-area rectangle in CSS pixels for the overlay guide. */

@@ -15,7 +15,7 @@ export function buildExportPanel(body, ctx) {
     { id: 'psd', icon: 'file-zip', label: 'PSD', desc: 'Photoshop layers' },
   ];
   for (const f of formats) {
-    const btn = el('button', { class: 'tp-format-btn', type: 'button', 'data-ui': 'button' }, [
+    const btn = el('button', { class: `tp-format-btn tp-format-btn--${f.id}`, type: 'button', 'data-ui': 'button' }, [
       icon(f.icon),
       el('span', {}, [f.label, el('small', { text: f.desc })]),
     ]);
@@ -35,14 +35,14 @@ export function buildExportPanel(body, ctx) {
 
   body.append(el('div', { class: 'tp-section-label', text: 'Import' }));
   const importGrid = el('div', { class: 'tp-format-grid' });
-  const artpackBtn = el('button', { class: 'tp-format-btn', type: 'button', 'data-ui': 'button' }, [
+  const artpackBtn = el('button', { class: 'tp-format-btn tp-format-btn--import-artpack', type: 'button', 'data-ui': 'button' }, [
     icon('file-zip'),
     el('span', {}, ['Open .artpack', el('small', { text: 'Restore project' })]),
   ]);
   artpackBtn.addEventListener('click', () => pickFile('.artpack,.zip', async (file) => {
     await onImportArtpack?.(file);
   }));
-  const imageBtn = el('button', { class: 'tp-format-btn', type: 'button', 'data-ui': 'button' }, [
+  const imageBtn = el('button', { class: 'tp-format-btn tp-format-btn--import-image', type: 'button', 'data-ui': 'button' }, [
     icon('file-image'),
     el('span', {}, ['Import image', el('small', { text: 'Onto new layer' })]),
   ]);

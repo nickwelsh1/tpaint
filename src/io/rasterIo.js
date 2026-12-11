@@ -27,6 +27,59 @@ export function compositeFlat(renderer, layerManager, width, height) {
   return flat;
 }
 
+/**
+ * GPU-downsample a texture into a small canvas. Only the tiny output texture
+ * is read back with gl.readPixels, avoiding full-canvas main-thread stalls
+ * for thumbnails/navigator previews. The source texture itself is never
+ * destroyed.
+ */
+export function textureToScaledCanvas(renderer, texture, width, height, outWidth, outHeight) {
+  const outW = Math.max(1, Math.round(outWidth));
+  const outH = Math.max(1, Math.round(outHeight));
+  const small = RenderTexture.create({ width: outW, height: outH, resolution: 1, antialias: false });
+  const sprite = new Sprite(texture);
+  sprite.eventMode = 'none';
+  sprite.scale.set(outW / Math.max(1, width), outH / Math.max(1, height));
+  const container = new Container();
+  container.addChild(sprite);
+  renderer.render({ container, target: small, clear: true });
+  const canvas = textureToCanvas(renderer, small, outW, outH);
+  container.removeChildren();
+  sprite.destroy();
+  container.destroy();
+  small.destroy(true);
+  return canvas;
+}
+
+/**
+ * Composite the visible stack directly into a small GPU target and return it
+ * as a canvas. Dimensions preserve the document aspect ratio.
+ */
+export function compositeFlatScaledCanvas(renderer, layerManager, width, height, maxSize = 112) {
+  const scale = Math.min(1, maxSize / Math.max(width, height));
+  const outW = Math.max(1, Math.round(width * scale));
+  const outH = Math.max(1, Math.round(height * scale));
+  const small = RenderTexture.create({ width: outW, height: outH, resolution: 1, antialias: false });
+  const container = new Container();
+  const sprites = [];
+  for (const layer of layerManager.layers) {
+    if (!layer.visible) continue;
+    const s = new Sprite(layer.texture);
+    s.alpha = layer.opacity;
+    s.blendMode = layer.blendMode;
+    s.eventMode = 'none';
+    s.scale.set(scale);
+    container.addChild(s);
+    sprites.push(s);
+  }
+  renderer.render({ container, target: small, clear: true });
+  const canvas = textureToCanvas(renderer, small, outW, outH);
+  for (const s of sprites) s.destroy();
+  container.destroy();
+  small.destroy(true);
+  return canvas;
+}
+
 /** Extract a RenderTexture to a canvas element (RGBA8). */
 export function textureToCanvas(renderer, texture, width, height) {
   const canvas = document.createElement('canvas');
@@ -98,17 +151,14 @@ export async function exportRaster(renderer, layerManager, width, height, type =
 
 /** Produce a small JPEG/PNG thumbnail blob of the artwork. */
 export async function exportThumbnail(renderer, layerManager, width, height, maxSize = 256) {
-  const flat = compositeFlat(renderer, layerManager, width, height);
-  const canvas = textureToCanvas(renderer, flat, width, height);
-  flat.destroy(true);
-  const scale = Math.min(1, maxSize / Math.max(width, height));
+  const canvas = compositeFlatScaledCanvas(renderer, layerManager, width, height, maxSize);
   const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(width * scale));
-  out.height = Math.max(1, Math.round(height * scale));
+  out.width = canvas.width;
+  out.height = canvas.height;
   const ctx = out.getContext('2d');
   ctx.fillStyle = '#20242e';
   ctx.fillRect(0, 0, out.width, out.height);
-  ctx.drawImage(canvas, 0, 0, out.width, out.height);
+  ctx.drawImage(canvas, 0, 0);
   return canvasToBlob(out, 'image/png');
 }
 

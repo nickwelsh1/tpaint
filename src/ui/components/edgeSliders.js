@@ -1,6 +1,7 @@
 // Dual vertical touch sliders for brush size & opacity, docked to a screen
-// edge. Auto-fade during active strokes. Desktop Alt/right-drag HUD ring.
+// edge. Auto-fade during active strokes.
 import { el } from '../dom.js';
+import { maxBrushSize } from '../../state/defaults.js';
 
 function vslider({ label, cls, initial, oninput, format }) {
   const fill = el('div', { class: 'tp-vslider-fill' });
@@ -52,7 +53,7 @@ export function createEdgeSliders({ onSize, onOpacity, initialSize = 0.3, initia
     label: 'SIZE',
     cls: 'size',
     initial: initialSize,
-    format: formatSize || ((f) => `${Math.max(1, Math.round(Math.pow(128, f)))}`),
+    format: formatSize || ((f) => `${Math.max(1, Math.round(Math.pow(maxBrushSize(), f)))}`),
     oninput: (v) => onSize?.(v),
   });
   const opacitySlider = vslider({
@@ -76,26 +77,10 @@ export function createEdgeSliders({ onSize, onOpacity, initialSize = 0.3, initia
     }
   }
 
-  // Desktop HUD ring element (shown during Alt / right-drag adjustments).
-  const hudRing = el('div', { class: 'tp-hud-ring' });
-  document.body.append(hudRing);
-
-  function showHud(x, y, fraction, label) {
-    hudRing.style.display = 'block';
-    hudRing.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-    hudRing.dataset.label = label;
-    hudRing.style.borderColor = `color-mix(in srgb, var(--tp-accent) ${Math.round(30 + fraction * 65)}%, transparent)`;
-  }
-  function hideHud() {
-    hudRing.style.display = 'none';
-  }
-
   return {
     el: wrap,
     setStroking,
     sizeSlider,
     opacitySlider,
-    showHud,
-    hideHud,
   };
 }

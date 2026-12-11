@@ -1,5 +1,6 @@
 // Brush panel: presets + pinned favorites grid, Tip / Dynamics / Grain tabs.
 import { el, icon, slider, row, toggle, segmented } from '../dom.js';
+import { maxBrushSize } from '../../state/defaults.js';
 
 // Tab selection persists across sheet rebuilds: the sheet refreshes in place
 // when the active brush changes externally (pinned strip / keyboard), and
@@ -12,7 +13,7 @@ export function buildBrushPanel(body, ctx) {
     pinnedIds, togglePin, onSaveCustom,
   } = ctx;
 
-  const tabs = el('div', { class: 'tp-tabs' });
+  const tabs = el('div', { class: 'tp-tabs', role: 'tablist' });
   const content = el('div');
   let activeTab = lastActiveTab;
 
@@ -27,9 +28,11 @@ export function buildBrushPanel(body, ctx) {
     tabs.textContent = '';
     for (const [id, label] of tabDefs) {
       const btn = el('button', {
-        class: `tp-tab${activeTab === id ? ' is-active' : ''}`,
+        class: `tp-tab tp-tab--${id}${activeTab === id ? ' is-active' : ''}`,
         type: 'button',
         text: label,
+        role: 'tab',
+        'aria-selected': activeTab === id ? 'true' : 'false',
         'data-ui': 'button',
       });
       btn.addEventListener('click', () => {
@@ -54,18 +57,24 @@ export function buildBrushPanel(body, ctx) {
     const grid = el('div', { class: 'tp-brush-grid' });
     for (const brush of getBrushes()) {
       const pinned = pinnedIds().includes(brush.id);
-      const cell = el('button', {
-        class: `tp-brush-cell${brush.id === getActiveBrush().id ? ' is-active' : ''}${pinned ? ' is-pinned' : ''}`,
-        type: 'button',
+      const active = brush.id === getActiveBrush().id;
+      const cell = el('div', {
+        class: `tp-brush-cell tp-brush-cell--${brush.id}${active ? ' is-active' : ''}${pinned ? ' is-pinned' : ''}`,
+        role: 'button',
+        tabIndex: 0,
+        'aria-label': `Select ${brush.name} brush`,
+        'aria-pressed': active ? 'true' : 'false',
         'data-ui': 'button',
       }, [
         icon(brush.icon || 'brush'),
         el('span', { class: 'tp-brush-name', text: brush.name }),
       ]);
       const pin = el('button', {
-        class: 'tp-pin-btn',
+        class: 'tp-pin-btn tp-brush-panel__pin-btn',
         type: 'button',
         title: pinned ? 'Unpin' : 'Pin to favorites',
+        'aria-label': `${pinned ? 'Unpin' : 'Pin'} ${brush.name}`,
+        'aria-pressed': pinned ? 'true' : 'false',
         'data-ui': 'button',
       }, [icon(pinned ? 'pin' : 'pin-off')]);
       pin.addEventListener('click', (e) => {
@@ -73,17 +82,25 @@ export function buildBrushPanel(body, ctx) {
         togglePin(brush.id);
         renderContent();
       });
-      cell.append(pin);
-      cell.addEventListener('click', () => {
+      const activate = () => {
         setActiveBrush(brush.id);
         renderContent();
+      };
+      cell.append(pin);
+      cell.addEventListener('click', activate);
+      cell.addEventListener('keydown', (e) => {
+        if (e.target !== cell) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activate();
+        }
       });
       grid.append(cell);
     }
     content.append(grid);
     const saveRow = el('div', { class: 'tp-row' }, [
       el('button', {
-        class: 'tp-btn tp-btn-wide',
+        class: 'tp-btn tp-btn-wide tp-btn--save-preset',
         type: 'button',
         text: 'Save current as preset',
         'data-ui': 'button',
@@ -123,7 +140,7 @@ export function buildBrushPanel(body, ctx) {
         value: brush.tip,
         onchange: (v) => updateBrush({ tip: v }),
       })),
-      brushSlider('Size', 'size', 1, 128),
+      brushSlider('Size', 'size', 1, maxBrushSize()),
       brushSlider('Opacity %', 'opacity', 0.05, 1, 0.01),
       brushSlider('Hardness', 'hardness', 0, 1, 0.01),
       brushSlider('Spacing', 'spacing', 0.02, 0.6, 0.01),

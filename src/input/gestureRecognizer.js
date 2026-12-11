@@ -70,6 +70,24 @@ export class GestureRecognizer {
     return this._gesturing;
   }
 
+  /** Drop all in-flight touch state without emitting tap/pinch callbacks. */
+  reset() {
+    this._touches.clear();
+    this._pinch = null;
+    this._seqActive = false;
+    this._peakCount = 0;
+    this._maxMoved = 0;
+    this._maxPinchDelta = 0;
+    this._pinchEndPending = false;
+    this._camStart = null;
+    this._rotEverUnlocked = false;
+    this._cancelLongPress();
+    if (this._gesturing) {
+      this._gesturing = false;
+      this.onGestureChange(false);
+    }
+  }
+
   _now(e) {
     return e.timeStamp || performance.now();
   }

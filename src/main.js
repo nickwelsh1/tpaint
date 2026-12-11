@@ -8,7 +8,7 @@ import { createAppContext } from './engine/appContext.js';
 import { Camera } from './engine/camera.js';
 import { LayerManager } from './engine/layerManager.js';
 import { BakePipeline } from './engine/bakePipeline.js';
-import { UndoManager } from './engine/undoManager.js';
+import { UndoManager, undoMemoryBudgetBytes } from './engine/undoManager.js';
 import { createProceduralTextures } from './engine/brushes/textureFactory.js';
 import { createBrushShader } from './engine/brushes/brushShader.js';
 import { StampBatcher } from './engine/brushes/stampBatcher.js';
@@ -24,7 +24,7 @@ import { GestureRecognizer } from './input/gestureRecognizer.js';
 import { StylusRouter } from './input/stylusRouter.js';
 import { KeyboardShortcuts } from './input/keyboardShortcuts.js';
 import { createStore } from './state/store.js';
-import {
+import { maxBrushSize,
   DEFAULT_BRUSHES, DEFAULT_SWATCHES, DEFAULT_TABLET, DEFAULT_GRID,
   DEFAULT_SYMMETRY, DEFAULT_ALCHEMY, DEFAULT_SETTINGS, PINNED_DEFAULT,
   resolveScreenFitSize,
@@ -32,10 +32,13 @@ import {
 import { getBuiltinLayout, migrateLayout, pickDeviceDefaultLayout } from './state/layoutSchema.js';
 import { createUiRoot } from './ui/uiRoot.js';
 import { Persistence, K, idbGet, idbSet } from './storage/persistence.js';
-import { exportRaster, exportThumbnail, compositeFlat, textureToCanvas, downloadBlob, loadImageFile } from './io/rasterIo.js';
+import {
+  exportRaster, exportThumbnail, compositeFlat, textureToCanvas, textureToScaledCanvas,
+  compositeFlatScaledCanvas, downloadBlob, loadImageFile,
+} from './io/rasterIo.js';
 import { exportArtpack, importArtpack, encodeLayerPng, decodePng } from './io/artpackIo.js';
 import { exportPsd } from './io/psdExport.js';
-import { hexToRgb } from './engine/brushes/colorMath.js';
+import { hexToRgb, hexToHsv, hsvToHex } from './engine/brushes/colorMath.js';
 
 const splash = document.getElementById('boot-splash');
 
@@ -82,12 +85,14 @@ async function boot() {
 
   // Document state.
   let doc = null; // active document bundle
+  let contextIsLost = false;
 
   // Procedural textures shared across documents.
   const textures = createProceduralTextures();
 
   // ---------------- document setup ----------------
   function setupDocument({ width, height, meta = null }) {
+    resetLayerThumbs();
     // Teardown previous document GPU resources.
     if (doc) {
       for (const layer of doc.layerManager.layers) {
@@ -121,7 +126,12 @@ async function boot() {
       layersContainer: ctx.layersContainer,
     });
 
-    const undoManager = new UndoManager({ renderer, layerManager, maxSteps: store.get('settings').undoSteps });
+    const undoManager = new UndoManager({
+      renderer,
+      layerManager,
+      maxSteps: store.get('settings').undoSteps,
+      maxBytes: undoMemoryBudgetBytes(navigator.deviceMemory),
+    });
 
     const selection = new SelectionManager({ renderer, width, height });
     bakePipeline.getSelectionTexture = () => selection.getMaskTexture();
@@ -169,11 +179,13 @@ async function boot() {
     selection.onChange = (active) => {
       ants.setVisible(active);
       ants.setMaskTexture(active ? selection.texture : null);
+      updateSelectionUiContext();
       requestRender();
     };
 
-    doc.undoManager.onChange = (canUndo, canRedo) => {
+    doc.undoManager.onChange = (canUndo, canRedo, info) => {
       ui?.topPill.setUndoRedo(canUndo, canRedo);
+      if (info?.entry) refreshUndoEntryThumbs(info.entry);
       refreshNavigatorSoon();
       // onChange fires for structural ops AND undo/redo pixel writes: all of
       // them mutate what the user sees, so repaint + persist dirty layers.
@@ -189,6 +201,7 @@ async function boot() {
       requestRender();
     };
 
+    updateSelectionUiContext();
     return doc;
   }
 
@@ -263,15 +276,17 @@ async function boot() {
     return base;
   }
 
-  // Slider state: size fraction maps 1..128px exponentially-ish.
+  // Slider state: size fraction maps 1..maxBrushSize() exponentially-ish.
+  // The ceiling is viewport-dependent (see maxBrushSize), so px is derived
+  // live from the fraction — never bake the ceiling into stored state.
   let sliderSizePx = store.get('settings').brushSize || 24;
   let sliderOpacity = 1;
 
   function fractionToSize(f) {
-    return Math.max(1, Math.round(Math.pow(128, f)));
+    return Math.max(1, Math.round(Math.pow(maxBrushSize(), f)));
   }
   function sizeToFraction(px) {
-    return Math.min(1, Math.max(0.02, Math.log(Math.max(1, px)) / Math.log(128)));
+    return Math.min(1, Math.max(0.02, Math.log(Math.max(1, px)) / Math.log(maxBrushSize())));
   }
 
   // ---------------- stroke coordination ----------------
@@ -345,10 +360,10 @@ async function boot() {
     flushStroke();
   }
 
-  function strokeEnd({ cancelled } = {}) {
+  function strokeEnd({ cancelled, ...evtCtx } = {}) {
     if (!doc) return;
     if (selectDrag) {
-      if (!cancelled) finishMarquee();
+      if (!cancelled) finishMarquee(evtCtx);
       selectDrag = null;
       clearMarqueePreview();
       return;
@@ -377,7 +392,7 @@ async function boot() {
 
     doc.bakePipeline.wetSprite.visible = false;
     persistence.scheduleSave(artworkId, layer.id);
-    refreshLayerThumbsSoon();
+    refreshLayerThumbsSoon(layer.id);
     refreshNavigatorSoon();
     requestRender();
   }
@@ -440,16 +455,26 @@ async function boot() {
     marqueeGraphics?.clear();
     requestRender();
   }
-  function finishMarquee() {
+  function selectionModeForGesture(evtCtx = {}) {
+    // Desktop modifier parity: Shift adds and Alt subtracts for the gesture
+    // being finished. Otherwise use the explicit mobile/desktop mode control.
+    if (evtCtx.shiftKey) return 'add';
+    if (evtCtx.altKey) return 'subtract';
+    const mode = store.get('settings').selectionMode;
+    return mode === 'add' || mode === 'subtract' ? mode : 'replace';
+  }
+
+  function finishMarquee(evtCtx = {}) {
     const pts = selectDrag.points;
+    const mode = selectionModeForGesture(evtCtx);
     if (selectDrag.tool === 'select-rect') {
       const a = pts[0];
       const b = pts[pts.length - 1];
       if (Math.abs(b.x - a.x) <= 1 || Math.abs(b.y - a.y) <= 1) {
-        doc.selection.clear();
+        if (mode === 'replace') doc.selection.clear();
         return;
       }
-      doc.selection.selectRect(a.x, a.y, b.x, b.y);
+      doc.selection.selectRect(a.x, a.y, b.x, b.y, { mode });
     } else {
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       for (const p of pts) {
@@ -459,10 +484,10 @@ async function boot() {
         if (p.y > maxY) maxY = p.y;
       }
       if (pts.length < 3 || (maxX - minX) <= 1 || (maxY - minY) <= 1) {
-        doc.selection.clear();
+        if (mode === 'replace') doc.selection.clear();
         return;
       }
-      doc.selection.selectLasso(pts);
+      doc.selection.selectLasso(pts, { mode });
     }
   }
 
@@ -500,6 +525,7 @@ async function boot() {
     doc.undoManager.endStrokeCapture();
     g.destroy();
     persistence.scheduleSave(artworkId, layer.id);
+    refreshLayerThumbsSoon(layer.id);
     refreshNavigatorSoon();
     requestRender();
   }
@@ -523,9 +549,10 @@ async function boot() {
     }
   }
 
-  function setColor(hex) {
+  function setColor(hex, { syncPicker = true } = {}) {
     store.patch('settings', { color: hex });
     ui?.quickPill.setColor(hex);
+    if (syncPicker) ui?.syncColor(hex);
     persistSettingsSoon();
   }
 
@@ -541,7 +568,7 @@ async function boot() {
 
   function renderFrame() {
     renderQueued = false;
-    if (!doc) return;
+    if (!doc || contextIsLost) return;
     camera.applyTo(ctx.worldContainer);
     renderer.render({ container: ctx.stage });
     if (doc.selection.active) {
@@ -574,6 +601,8 @@ async function boot() {
     root: appRoot,
     uiStage: null, // bound after UI creation
     getTabletCfg: () => store.get('tablet'),
+    onShortcutTap: (hit) => performTabletShortcutTap(hit),
+    onShortcutSlider: (hit) => performTabletShortcutSlider(hit),
   });
 
   const gestures = new GestureRecognizer({
@@ -596,6 +625,63 @@ async function boot() {
     const c = camera.screenToCanvas(sx, sy);
     eyedropperAt(c);
   };
+
+  function tabletZoneConfig(zone) {
+    const cfgZones = store.get('tablet').shortcutZones;
+    return {
+      ...(DEFAULT_TABLET.shortcutZones[zone] || { tap: 'none', slider: 'none' }),
+      ...((Array.isArray(cfgZones) && cfgZones[zone]) || {}),
+    };
+  }
+
+  function nudgeBrushSize(direction) {
+    sliderSizePx = Math.min(maxBrushSize(), Math.max(1, sliderSizePx + direction * Math.max(1, sliderSizePx * 0.12)));
+    ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
+    updateBrushCursor();
+  }
+
+  function performTabletShortcutTap(hit) {
+    const action = tabletZoneConfig(hit.zone).tap;
+    switch (action) {
+      case 'undo': doc?.undoManager.undo(); break;
+      case 'redo': doc?.undoManager.redo(); break;
+      case 'fit-screen': camera.fitToScreen(); break;
+      case 'toggle-eraser': setTool(doc?.activeTool === 'eraser' ? 'brush' : 'eraser'); break;
+      case 'size-up': nudgeBrushSize(1); break;
+      case 'size-down': nudgeBrushSize(-1); break;
+      case 'opacity-up':
+        sliderOpacity = Math.min(1, sliderOpacity + 0.1);
+        ui?.edgeSliders.opacitySlider.set(sliderOpacity);
+        break;
+      case 'opacity-down':
+        sliderOpacity = Math.max(0, sliderOpacity - 0.1);
+        ui?.edgeSliders.opacitySlider.set(sliderOpacity);
+        break;
+      default: break;
+    }
+  }
+
+  function performTabletShortcutSlider(hit) {
+    const target = tabletZoneConfig(hit.zone).slider;
+    const value = Math.min(1, Math.max(0, hit.value));
+    switch (target) {
+      case 'brush-size':
+        sliderSizePx = fractionToSize(value);
+        ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
+        updateBrushCursor();
+        break;
+      case 'brush-opacity':
+        sliderOpacity = value;
+        ui?.edgeSliders.opacitySlider.set(sliderOpacity);
+        break;
+      case 'color-saturation': {
+        const hsv = hexToHsv(currentColor());
+        setColor(hsvToHex(hsv.h, value, hsv.v));
+        break;
+      }
+      default: break;
+    }
+  }
 
   const input = new InputController({
     root: appRoot,
@@ -630,7 +716,7 @@ async function boot() {
   keys.onEscape = () => ui?.sheets.close();
   keys.onZen = () => ui?.zen();
   keys.onBrushSize = (dir) => {
-    sliderSizePx = Math.min(128, Math.max(1, sliderSizePx + dir * Math.max(1, sliderSizePx * 0.12)));
+    sliderSizePx = Math.min(maxBrushSize(), Math.max(1, sliderSizePx + dir * Math.max(1, sliderSizePx * 0.12)));
     ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
     updateBrushCursor();
   };
@@ -644,6 +730,14 @@ async function boot() {
   keys.onSpacePan = (active) => input.setSpacePan(active);
   keys.onAltEyedropper = () => {};
 
+  function updateSelectionUiContext() {
+    const tool = doc?.activeTool;
+    const contextual = !!doc && (
+      doc.selection.active || tool === 'select-rect' || tool === 'select-lasso' || tool === 'wand'
+    );
+    ui?.setSelectionContext(contextual);
+  }
+
   function setTool(tool) {
     if (!doc) return;
     doc.activeTool = tool;
@@ -651,6 +745,7 @@ async function boot() {
     ui?.quickPill.setActiveTool(tool);
     doc.pivot.setVisible(!!store.get('symmetry').enabled && tool === 'alchemy');
     updateBrushCursor();
+    updateSelectionUiContext();
     persistSettingsSoon();
   }
 
@@ -737,17 +832,11 @@ async function boot() {
 
   // ---------------- persistence ----------------
   const persistence = new Persistence();
-  persistence.encodeLayer = async (id, layer) => {
-    const bytes = await encodeLayerPng(renderer, layer.texture, doc.width, doc.height);
-    return new Blob([bytes], { type: 'image/png' });
-  };
-  persistence.getDirtyLayers = () => {
-    if (!doc) return [];
-    return doc.layerManager.layers.filter((l) => l.dirtySinceSave).map((l) => ({ id: l.id }));
-  };
   persistence.encodeLayer = async (id, layerIdOrLayer) => {
+    if (contextIsLost || renderer.gl.isContextLost?.()) return null;
+    if (!doc) return null;
     const layer = typeof layerIdOrLayer === 'object' ? layerIdOrLayer : doc.layerManager.getLayer(layerIdOrLayer);
-    if (!layer || !doc) return null;
+    if (!layer) return null;
     const bytes = await encodeLayerPng(renderer, layer.texture, doc.width, doc.height);
     return new Blob([bytes], { type: 'image/png' });
   };
@@ -760,7 +849,7 @@ async function boot() {
     if (layer) layer.dirtySinceSave = false;
   };
   persistence.encodeThumb = async () => {
-    if (!doc) return null;
+    if (!doc || contextIsLost || renderer.gl.isContextLost?.()) return null;
     return exportThumbnail(renderer, doc.layerManager, doc.width, doc.height);
   };
   persistence.getArtworkMeta = (id) => {
@@ -837,6 +926,7 @@ async function boot() {
     doc.undoManager.clear();
     await idbSet(K.lastActive, id);
     camera.fitToScreen();
+    refreshLayerThumbsSoon();
     refreshNavigatorSoon();
     requestRender();
     return true;
@@ -857,6 +947,7 @@ async function boot() {
     setupDocument({ width, height });
     await idbSet(K.lastActive, artworkId);
     persistence.scheduleSave(artworkId, doc.layerManager.layers[0]?.id);
+    refreshLayerThumbsSoon();
     refreshNavigatorSoon();
     requestRender();
   }
@@ -866,31 +957,57 @@ async function boot() {
     if (navTimer || !doc || !ui) return;
     navTimer = setTimeout(() => {
       navTimer = null;
-      if (!doc || !ui?.layout?.visibleWidgets?.navigator) return;
-      const flat = compositeFlat(renderer, doc.layerManager, doc.width, doc.height);
-      const canvas = textureToCanvas(renderer, flat, doc.width, doc.height);
-      flat.destroy(true);
+      if (!doc || contextIsLost || !ui?.layout?.visibleWidgets?.navigator) return;
+      const canvas = compositeFlatScaledCanvas(renderer, doc.layerManager, doc.width, doc.height, 112);
       ui.updateNavigator(canvas, doc.width, doc.height);
     }, 180);
   }
 
   // ---------------- thumbnails ----------------
   const layerThumbs = new Map();
+  const pendingThumbLayers = new Set();
   let thumbTimer = null;
-  function refreshLayerThumbsSoon() {
-    if (thumbTimer) return;
-    thumbTimer = setTimeout(async () => {
+
+  function resetLayerThumbs() {
+    if (thumbTimer) clearTimeout(thumbTimer);
+    thumbTimer = null;
+    pendingThumbLayers.clear();
+    layerThumbs.clear();
+  }
+
+  /**
+   * Queue thumbnail regeneration. Passing a layer id refreshes only that
+   * layer; omitting it is an explicit whole-stack refresh for panel/document
+   * initialization. Each source is scaled on the GPU into a 44×44 scratch
+   * texture before readback, so strokes no longer trigger full-resolution
+   * gl.readPixels for every layer.
+   */
+  function refreshLayerThumbsSoon(layerId = null) {
+    if (!doc) return;
+    if (layerId) pendingThumbLayers.add(layerId);
+    else for (const layer of doc.layerManager.layers) pendingThumbLayers.add(layer.id);
+    if (!pendingThumbLayers.size || thumbTimer) return;
+    thumbTimer = setTimeout(() => {
       thumbTimer = null;
-      if (!doc) return;
-      for (const layer of doc.layerManager.layers) {
-        const canvas = textureToCanvas(renderer, layer.texture, doc.width, doc.height);
-        const small = document.createElement('canvas');
-        small.width = 44;
-        small.height = 44;
-        small.getContext('2d').drawImage(canvas, 0, 0, 44, 44);
-        layerThumbs.set(layer.id, small);
+      if (!doc || contextIsLost) return;
+      let updated = false;
+      for (const id of [...pendingThumbLayers]) {
+        pendingThumbLayers.delete(id);
+        const layer = doc.layerManager.getLayer(id);
+        if (!layer) {
+          layerThumbs.delete(id);
+          continue;
+        }
+        layerThumbs.set(id, textureToScaledCanvas(renderer, layer.texture, doc.width, doc.height, 44, 44));
+        updated = true;
       }
+      if (updated && ui?.sheets.isOpen('layers')) ui.sheets.refresh();
     }, 900);
+  }
+
+  function refreshUndoEntryThumbs(entry) {
+    if (entry?.layerId) refreshLayerThumbsSoon(entry.layerId);
+    if (entry?.intoLayerId) refreshLayerThumbsSoon(entry.intoLayerId);
   }
 
   function selectBrush(id) {
@@ -1069,6 +1186,8 @@ async function boot() {
       doc.undoManager.clear();
       persistence.scheduleSave(artworkId);
       camera.fitToScreen();
+      refreshLayerThumbsSoon();
+      refreshNavigatorSoon();
       requestRender();
     },
     onExportPsd: async () => {
@@ -1105,6 +1224,7 @@ async function boot() {
       const y = Math.round((doc.height - h) / 2);
       doc.undoManager.writePatch(layer, { x, y, w, h }, new Uint8Array(img.data.buffer.slice(0)));
       persistence.scheduleSave(artworkId, layer.id);
+      refreshLayerThumbsSoon(layer.id);
       requestRender();
     },
   };
@@ -1127,7 +1247,7 @@ async function boot() {
     getOpacity: () => sliderOpacity,
     getColor: () => store.get('settings').color,
     getSwatches: () => DEFAULT_SWATCHES,
-    onColor: (hex) => setColor(hex),
+    onColor: (hex) => setColor(hex, { syncPicker: false }),
     getJitter: () => {
       const b = getActiveBrush();
       return { h: b.jitterH, s: b.jitterS, v: b.jitterV };
@@ -1137,6 +1257,11 @@ async function boot() {
     onSelectionInvert: () => doc?.selection.invert(),
     onSelectionClear: () => doc?.selection.clear(),
     onSelectAll: () => doc?.selection.selectAll(),
+    getSelectionMode: () => store.get('settings').selectionMode || 'replace',
+    onSelectionMode: (mode) => {
+      store.patch('settings', { selectionMode: mode });
+      persistSettingsSoon();
+    },
     brushPanelCtx,
     layersPanelCtx,
     alchemyPanelCtx,
@@ -1187,11 +1312,22 @@ async function boot() {
         layer.dirtySinceSave = true;
       }
       persistence.scheduleSave(newId);
+      refreshLayerThumbsSoon();
+      refreshNavigatorSoon();
       ui.gallery.refresh();
       requestRender();
     },
     onDeleteArtwork: async (id) => {
       await persistence.deleteArtwork(id);
+    },
+    onRenameArtwork: async (id, name) => {
+      const clean = String(name || '').trim().slice(0, 80);
+      if (!clean) return;
+      if (id === artworkId) {
+        docName = clean;
+        persistence.scheduleSave(id);
+      }
+      await persistence.renameArtwork(id, clean);
     },
     listArtworks: async () => {
       const list = await persistence.listArtworks();
@@ -1208,6 +1344,114 @@ async function boot() {
   // bind dynamic context pieces
   stylusRouter.uiStage = ui.uiStage;
   Object.defineProperty(layersPanelCtx, 'layerManager', { get: () => doc?.layerManager });
+  installContextRecovery();
+
+  // WebGL contexts can be dropped when mobile browsers background the tab.
+  // GPU-only RenderTexture contents cannot be regenerated by Pixi after the
+  // loss, so recovery reloads the newest persisted layer pixels instead of
+  // pretending the blank textures are still the artwork. Input stays paused
+  // until the user confirms that restore; this avoids destructive undo reads
+  // or stroke bakes against an invalid framebuffer.
+  function installContextRecovery() {
+    const banner = document.createElement('div');
+    banner.className = 'tp-context-banner';
+    banner.setAttribute('role', 'alert');
+    banner.hidden = true;
+    const copy = document.createElement('div');
+    copy.className = 'tp-context-copy';
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'tp-btn';
+    action.dataset.ui = 'button';
+    banner.append(copy, action);
+    ui.uiStage.append(banner);
+
+    let canRecover = false;
+    let recovering = false;
+    let failed = false;
+    let canReload = false;
+    let reloadTimer = null;
+
+    window.addEventListener('tpaint:context-lost', () => {
+      canRecover = false;
+      recovering = false;
+      failed = false;
+      canReload = false;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        if (!contextIsLost || canRecover || failed) return;
+        canReload = true;
+        copy.textContent = 'Graphics did not recover automatically. Reloading keeps the last autosave.';
+        action.textContent = 'Reload app';
+        action.disabled = false;
+      }, 8000);
+      contextIsLost = true;
+      input.enabled = false;
+      input.reset();
+      stroking = false;
+      copy.textContent = 'Graphics context lost. Drawing is paused; the last autosave is safe.';
+      action.textContent = 'Waiting for GPU…';
+      action.disabled = true;
+      banner.hidden = false;
+    });
+
+    window.addEventListener('tpaint:context-restored', () => {
+      canRecover = true;
+      canReload = false;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      copy.textContent = 'Graphics recovered. Restore the last autosave to continue painting.';
+      action.textContent = 'Restore artwork';
+      action.disabled = false;
+      banner.hidden = false;
+    });
+
+    action.addEventListener('click', async () => {
+      if (failed || canReload) {
+        location.reload();
+        return;
+      }
+      if (!canRecover || recovering) return;
+      recovering = true;
+      action.disabled = true;
+      copy.textContent = 'Restoring the last autosave…';
+      try {
+        const fallbackSize = doc ? { width: doc.width, height: doc.height } : null;
+        let restoredDoc = false;
+        let restoreError = null;
+        if (artworkId) {
+          try {
+            restoredDoc = await openArtwork(artworkId);
+          } catch (err) {
+            restoreError = err;
+          }
+        }
+        if (restoreError) throw restoreError;
+        if (!restoredDoc && fallbackSize) {
+          // A brand-new pristine document may not have reached IndexedDB yet.
+          // It has no paint to lose, so recreate its blank document shell.
+          setupDocument(fallbackSize);
+          doc.undoManager.clear();
+          camera.fitToScreen();
+          refreshLayerThumbsSoon();
+          refreshNavigatorSoon();
+          requestRender();
+        }
+        contextIsLost = false;
+        input.enabled = true;
+        banner.hidden = true;
+        requestRender();
+      } catch (err) {
+        console.error('[tpaint] context recovery failed', err);
+        failed = true;
+        input.enabled = false;
+        copy.textContent = 'Automatic recovery failed. Reload tpaint to rebuild the renderer.';
+        action.textContent = 'Reload app';
+        action.disabled = false;
+      } finally {
+        recovering = false;
+      }
+    });
+  }
 
   // ---------------- boot: restore or create ----------------
   const lastId = await idbGet(K.lastActive);
@@ -1244,9 +1488,26 @@ async function boot() {
   splash?.remove();
   requestRender();
 
-  // Register service worker for offline repeat launches.
+  // Register service worker for offline repeat launches — PRODUCTION ONLY.
+  // In dev the worker's cache-first handling of /src/*.js modules freezes
+  // the app at whatever build was first cached (ignoreSearch even defeats
+  // vite's ?t= busting), so dev sessions run increasingly stale code while
+  // the source moves on. Worse: not registering is not enough once a worker
+  // controls the origin, so dev actively unregisters workers and purges
+  // their caches to guarantee the live source is what executes.
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if (import.meta.env.PROD) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    } else {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) reg.unregister();
+      }).catch(() => {});
+      if (window.caches) {
+        caches.keys().then((keys) => {
+          for (const key of keys) caches.delete(key);
+        }).catch(() => {});
+      }
+    }
   }
 
   // ---------------- helpers ----------------
@@ -1261,8 +1522,10 @@ async function boot() {
 
   window.__tpaint = {
     store, camera, getDoc: () => doc, renderer, openArtwork, createArtwork,
+    setColor: (hex) => setColor(hex),
     ready: true,
     cameraState: () => ({ x: camera.x, y: camera.y, scale: camera.scale, rotation: camera.effectiveRotation, rawRotation: camera.rotation, flipX: camera.flipX }),
+    inputEnabled: () => input.enabled,
     undo: () => doc?.undoManager.undo(),
     redo: () => doc?.undoManager.redo(),
     layerCount: () => doc?.layerManager.layers.length ?? 0,

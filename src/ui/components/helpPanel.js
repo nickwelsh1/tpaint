@@ -34,6 +34,7 @@ const SECTIONS = [
       { icon: 'select-rect', name: 'Rect marquee', desc: 'Draw rectangular selection', key: 'M' },
       { icon: 'lasso', name: 'Lasso', desc: 'Draw freehand selection', key: 'L' },
       { icon: 'wand', name: 'Magic wand', desc: 'Select matching color region', key: 'W' },
+      { icon: 'select-rect', name: 'Add / subtract', desc: 'Hold Shift or Alt when releasing a marquee; touch uses the R/+/- mode control', key: 'Shift/Alt' },
       { icon: 'select-all', name: 'Select all', desc: 'Select entire canvas', key: 'Ctrl+A' },
       { icon: 'select-inverse', name: 'Invert', desc: 'Invert active selection', key: '' },
       { icon: 'close', name: 'Deselect', desc: 'Clear active selection', key: 'Ctrl+D' },

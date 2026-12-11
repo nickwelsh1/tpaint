@@ -11,7 +11,7 @@ export function buildSettingsPanel(body, ctx) {
     tabletCtx, getPalmRejection, setPalmRejection,
   } = ctx;
 
-  const tabs = el('div', { class: 'tp-tabs' });
+  const tabs = el('div', { class: 'tp-tabs', role: 'tablist' });
   const content = el('div');
   let activeTab = 'layout';
   const tabDefs = [
@@ -24,8 +24,11 @@ export function buildSettingsPanel(body, ctx) {
     tabs.textContent = '';
     for (const [id, label] of tabDefs) {
       const btn = el('button', {
-        class: `tp-tab${activeTab === id ? ' is-active' : ''}`,
-        type: 'button', text: label, 'data-ui': 'button',
+        class: `tp-tab tp-tab--${id}${activeTab === id ? ' is-active' : ''}`,
+        type: 'button', text: label,
+        role: 'tab',
+        'aria-selected': activeTab === id ? 'true' : 'false',
+        'data-ui': 'button',
       });
       btn.addEventListener('click', () => {
         activeTab = id;
@@ -49,7 +52,7 @@ export function buildSettingsPanel(body, ctx) {
       const rowEl = el('div', { class: 'tp-row', style: { justifyContent: 'space-between' } }, [
         el('span', { text: layout.name, style: { flex: '1', fontWeight: '600' } }),
         el('button', {
-          class: `tp-btn tp-btn-wide${layout.id === activeLayoutId() ? ' is-active' : ''}`,
+          class: `tp-btn tp-btn-wide tp-btn--apply-layout tp-btn--apply-layout-${layout.id}${layout.id === activeLayoutId() ? ' is-active' : ''}`,
           type: 'button',
           text: layout.id === activeLayoutId() ? 'Active' : 'Apply',
           'data-ui': 'button',
@@ -62,7 +65,7 @@ export function buildSettingsPanel(body, ctx) {
       content.append(rowEl);
     }
     content.append(el('button', {
-      class: 'tp-btn tp-btn-wide',
+      class: 'tp-btn tp-btn-wide tp-btn--save-layout',
       type: 'button',
       text: 'Save current as custom layout',
       'data-ui': 'button',
