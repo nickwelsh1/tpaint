@@ -24,6 +24,7 @@
 // imperfect parallel fingers never rotates the canvas by accident. Once the
 // user clearly commits to rotating, rotation continues smoothly from zero.
 const ROTATE_DEADZONE = 0.21; // radians (~12 degrees)
+const LONG_PRESS_MS = 800; // touch hold delay before the eyedropper fires
 const TAP_MAX_DURATION = 400; // ms, last finger down -> last finger up
 const TAP_MAX_STAGGER = 250;  // ms, first finger down -> last finger down
 const TAP_MAX_MOVE = 24;      // px per finger
@@ -239,7 +240,7 @@ export class GestureRecognizer {
     const y = e.clientY;
     this._longPressTimer = setTimeout(() => {
       if (this.onEyedropper) this.onEyedropper(x, y);
-    }, 480);
+    }, LONG_PRESS_MS);
   }
 
   _cancelLongPress() {
