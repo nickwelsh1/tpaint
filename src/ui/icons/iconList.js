@@ -16,6 +16,7 @@ export const TP_ICONS = [
   ['sliders', { name: 'sliders-horizontal' }],
   ['keyboard', { name: 'keyboard' }],
   ['drag-handle', { name: 'dots-six-vertical' }],
+  ['more', { name: 'dots-three' }],
   // --- document flow ---
   ['undo', { name: 'arrow-counter-clockwise' }],
   ['redo', { name: 'arrow-clockwise' }],

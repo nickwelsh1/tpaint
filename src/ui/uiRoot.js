@@ -111,9 +111,15 @@ export function createUiRoot(appRoot, ctx) {
     },
     onClose: () => { activeColorPicker = null; },
   });
+  let activeLayersPanel = null;
   sheets.register('layers', {
     title: 'Layers',
-    build: (body) => buildLayersPanel(body, ctx.layersPanelCtx),
+    build: (body) => {
+      activeLayersPanel = buildLayersPanel(body, {
+        ...ctx.layersPanelCtx,
+        narrowRows: () => !sheets._isWide(),
+      });
+    },
   });
   sheets.register('alchemy', {
     title: 'Alchemy & Symmetry',
@@ -314,6 +320,13 @@ export function createUiRoot(appRoot, ctx) {
     selBar,
     applyLayout,
     renderPinned,
+    // Repaint layer thumbs without nuking the panel: full sheet rebuilds
+    // destroy open overflow menus and rename inputs. Falls back to a rebuild
+    // when the layer stack structure no longer matches the rendered rows.
+    refreshLayerThumbs() {
+      if (!sheets.isOpen('layers')) return;
+      if (!activeLayersPanel?.updateThumbs?.()) sheets.refresh('layers');
+    },
     updateNavigator,
     syncColor,
     setSelectionContext,

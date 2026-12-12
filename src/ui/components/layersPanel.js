@@ -5,11 +5,20 @@ import { LAYER_BLEND_MODES } from '../../engine/layerManager.js';
 
 export function buildLayersPanel(body, ctx) {
   const {
-    layerManager, thumbnails, onSelectFromLayer, refreshThumbnails,
+    layerManager, thumbnails, onSelectFromLayer, refreshThumbnails, narrowRows,
   } = ctx;
   const list = el('div', { class: 'tp-layer-list' });
 
+  // At most one row overflow menu open at a time; re-rendering the list
+  // destroys the menu element, so the outside-click listener must be
+  // cleaned up alongside it.
+  let closeMenu = null;
+  function dismissMenu() {
+    closeMenu?.();
+  }
+
   function render() {
+    dismissMenu();
     list.textContent = '';
     // Display top layer first: iterate reversed (layers[0] is bottom).
     for (let i = layerManager.layers.length - 1; i >= 0; i--) {
@@ -52,6 +61,66 @@ export function buildLayersPanel(body, ctx) {
     });
     clipBtn.classList.toggle('is-on', layer.clipping);
 
+    // Narrow rows (mobile bottom sheets) crowd three cryptic icon buttons
+    // into 90px; collapse alpha lock + clipping into one overflow menu whose
+    // items carry labels — the icons alone taught nobody what they did.
+    let overflowBtn = null;
+    if (narrowRows?.()) {
+      overflowBtn = iconBtn('more', {
+        title: 'Layer options',
+        cls: 'tp-layers-panel__overflow-btn',
+        onClick: (e) => {
+          e.stopPropagation();
+          if (closeMenu) { dismissMenu(); return; }
+          const menu = el('div', { class: 'tp-layer-overflow-menu' });
+          const item = (iconId, label, isOn, apply) => {
+            const btn = el('button', {
+              class: `tp-layer-overflow-item${isOn ? ' is-on' : ''}`,
+              type: 'button',
+              'data-ui': 'button',
+            }, [
+              el('span', { class: 'tp-help-ico' }, [icon(iconId)]),
+              el('span', { class: 'tp-layer-overflow-label', text: label }),
+              isOn ? el('span', { class: 'tp-layer-overflow-check' }, [icon('check')]) : null,
+            ]);
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              apply();
+              render();
+            });
+            return btn;
+          };
+          menu.append(
+            item('alpha-lock', 'Alpha lock', layer.alphaLock, () => {
+              layerManager.setLayerProps(layer.id, { alphaLock: !layer.alphaLock });
+            }),
+            item('clipping-mask', 'Clipping mask', layer.clipping, () => {
+              layerManager.setLayerProps(layer.id, { clipping: !layer.clipping });
+            }),
+          );
+          rowEl.append(menu);
+          // Rows near the sheet bottom have no room below — flip the menu
+          // upward rather than clipping it behind the sheet edge.
+          const scroller = rowEl.closest('.tp-sheet-body') || rowEl.parentElement;
+          const scrollerRect = scroller?.getBoundingClientRect();
+          if (scrollerRect && menu.getBoundingClientRect().bottom > scrollerRect.bottom - 4) {
+            menu.classList.add('is-flip-up');
+          }
+          const onOutside = (ev) => {
+            if (!menu.contains(ev.target) && ev.target !== overflowBtn) dismissMenu();
+          };
+          // defer so the opening click does not immediately close it
+          setTimeout(() => document.addEventListener('pointerdown', onOutside), 0);
+          closeMenu = () => {
+            document.removeEventListener('pointerdown', onOutside);
+            menu.remove();
+            closeMenu = null;
+          };
+        },
+      });
+      overflowBtn.classList.toggle('is-on', layer.alphaLock || layer.clipping);
+    }
+
     const nameEl = el('div', { class: 'tp-layer-name', text: layer.name });
     const renameBtn = iconBtn('pencil', {
       title: 'Rename layer',
@@ -60,6 +129,7 @@ export function buildLayersPanel(body, ctx) {
     });
     const rowEl = el('div', {
       class: `tp-layer-row${layer.id === layerManager.activeLayerId ? ' is-active' : ''}`,
+      dataset: { layerId: layer.id },
     }, [
       el('span', { class: 'tp-layer-drag', dataset: { ui: 'drag-handle' } }, [icon('drag-handle')]),
       thumb,
@@ -68,8 +138,7 @@ export function buildLayersPanel(body, ctx) {
         renderLayerControls(layer),
       ]),
       visBtn,
-      alphaLockBtn,
-      clipBtn,
+      ...(overflowBtn ? [overflowBtn] : [alphaLockBtn, clipBtn]),
     ]);
 
     rowEl.addEventListener('click', (e) => {
@@ -201,4 +270,23 @@ export function buildLayersPanel(body, ctx) {
 
   body.append(toolbar, list);
   render();
+
+  return {
+    /**
+     * Repaint thumbnails in place — full sheet rebuilds destroy transient
+     * UI (overflow menus, rename inputs) and are only needed when the layer
+     * stack structure changed. Returns false in that case: caller rebuilds.
+     */
+    updateThumbs() {
+      const rows = list.querySelectorAll('.tp-layer-row');
+      if (rows.length !== layerManager.layers.length) return false;
+      for (const rowEl of rows) {
+        const layer = layerManager.getLayer(rowEl.dataset.layerId);
+        const canvas = rowEl.querySelector('.tp-layer-thumb');
+        if (!layer || !canvas) return false;
+        paintThumb(canvas, layer);
+      }
+      return true;
+    },
+  };
 }

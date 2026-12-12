@@ -1048,7 +1048,7 @@ async function boot() {
         layerThumbs.set(id, textureToScaledCanvas(renderer, layer.texture, doc.width, doc.height, 44, 44));
         updated = true;
       }
-      if (updated && ui?.sheets.isOpen('layers')) ui.sheets.refresh();
+      if (updated) ui?.refreshLayerThumbs?.();
     }, 900);
   }
 

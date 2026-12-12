@@ -23,7 +23,7 @@ const SECTIONS = [
       { icon: 'eraser', name: 'Eraser', desc: 'Erase from active layer', key: 'E' },
       { icon: 'alchemy', name: 'Alchemy', desc: 'Generative & symmetry brushes', key: 'A' },
       { icon: 'select-rect', name: 'Rect select', desc: 'Select a rectangular area', key: 'M' },
-      { icon: 'fill-drip', name: 'Fill', desc: 'Fill layer or selection', key: 'G' },
+      { icon: 'fill-drip', name: 'Fill', desc: 'Flood-fill the contiguous region you tap; strokes act as walls', key: 'G' },
       { icon: 'layers', name: 'Layers', desc: 'Manage layers, blend & masks', key: '' },
       { icon: 'settings', name: 'Settings', desc: 'Layout, tablet & app options', key: '' },
     ],
@@ -41,6 +41,16 @@ const SECTIONS = [
       { icon: 'grid-square', name: 'Grid type', desc: 'Cycle square / iso / perspective', key: '' },
       { icon: 'eye', name: 'Grid toggle', desc: 'Show or hide guide grid', key: '' },
       { icon: 'snap', name: 'Grid snap', desc: 'Snap strokes to active grid', key: '' },
+    ],
+  },
+  {
+    title: 'Layer Row',
+    items: [
+      { icon: 'eye', name: 'Visibility', desc: 'Show or hide the layer', key: '' },
+      { icon: 'alpha-lock', name: 'Alpha lock', desc: 'Paint only where the layer already has paint — shading and recoloring cannot spill outside existing shapes', key: '' },
+      { icon: 'clipping-mask', name: 'Clipping mask', desc: 'Layer is visible only where the layer below has paint — non-destructive shadows, patterns and highlights on their own layer', key: '' },
+      { icon: 'drag-handle', name: 'Reorder', desc: 'Drag the handle to move the layer up or down the stack', key: '' },
+      { icon: 'pencil', name: 'Rename', desc: 'Rename the layer', key: '' },
     ],
   },
   {
