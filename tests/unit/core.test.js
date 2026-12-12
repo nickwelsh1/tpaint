@@ -407,3 +407,54 @@ describe('undo memory budget', () => {
     expect(first.afterPixels).toBeNull();
   });
 });
+
+describe('alchemy generative geometry', () => {
+  it('xshapeStrips produces a connected zigzag lattice, not the input path', async () => {
+    const { xshapeStrips } = await import('../../src/engine/alchemy/alchemyShapes.js');
+    const pts = [];
+    for (let i = 0; i < 40; i++) pts.push({ x: 100 + i * 8, y: 200, t: i * 16 });
+    const mesh = xshapeStrips(pts, 22, 2);
+    expect(mesh).toBeTruthy();
+    expect(mesh.indices.length).toBeGreaterThan(0);
+    expect(mesh.indices.length % 3).toBe(0);
+    // zigzag jumps perpendicular: some vertex must land far from the y=200 line
+    let maxDev = 0;
+    for (let i = 1; i < mesh.vertices.length; i += 2) {
+      maxDev = Math.max(maxDev, Math.abs(mesh.vertices[i] - 200));
+    }
+    expect(maxDev).toBeGreaterThan(10);
+  });
+
+  it('xshapeStrips returns null for trivial input', async () => {
+    const { xshapeStrips } = await import('../../src/engine/alchemy/alchemyShapes.js');
+    expect(xshapeStrips([{ x: 0, y: 0 }], 22, 2)).toBeNull();
+    expect(xshapeStrips(null, 22, 2)).toBeNull();
+  });
+
+  it('displacePoints is deterministic, coherent, and scaled by amount', async () => {
+    const { displacePoints } = await import('../../src/engine/alchemy/alchemyShapes.js');
+    const pts = [];
+    for (let i = 0; i < 60; i++) pts.push({ x: i * 5, y: 100, t: i * 16 });
+    expect(displacePoints(pts, 0, 1)).toBe(pts); // no-op passthrough
+    const a = displacePoints(pts, 1, 3);
+    const b = displacePoints(pts, 1, 3);
+    expect(a.every((p, i) => p.x === b[i].x && p.y === b[i].y)).toBe(true);
+    // low-frequency coherence: neighbors displace similarly (unlike white noise)
+    let maxNeighborDelta = 0;
+    for (let i = 1; i < a.length; i++) {
+      const d0 = a[i].y - pts[i].y;
+      const d1 = a[i - 1].y - pts[i - 1].y;
+      maxNeighborDelta = Math.max(maxNeighborDelta, Math.abs(d0 - d1));
+    }
+    expect(maxNeighborDelta).toBeLessThan(20);
+    // but the stroke as a whole warps substantially
+    let maxDev = 0;
+    for (let i = 0; i < a.length; i++) maxDev = Math.max(maxDev, Math.abs(a[i].y - pts[i].y));
+    expect(maxDev).toBeGreaterThan(15);
+    // half amount displaces strictly less than full amount at the same seed
+    const half = displacePoints(pts, 0.5, 3);
+    let maxHalf = 0;
+    for (let i = 0; i < half.length; i++) maxHalf = Math.max(maxHalf, Math.abs(half[i].y - pts[i].y));
+    expect(maxHalf).toBeLessThan(maxDev);
+  });
+});

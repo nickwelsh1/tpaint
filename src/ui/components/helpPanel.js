@@ -55,6 +55,19 @@ const SECTIONS = [
     ],
   },
   {
+    title: 'Alchemy',
+    items: [
+      { icon: 'ribbon', name: 'Ribbon', desc: 'Speed-width ribbon strip — faster strokes turn thinner', key: '' },
+      { icon: 'auto-fill-lasso', name: 'Auto-Fill', desc: 'Scribble a rough closed shape and it fills solid as you draw', key: '' },
+      { icon: 'x-shapes', name: 'X Shapes', desc: 'Slashes jump perpendicular to your stroke, crossing into lattice shapes — Reach scales their length', key: '' },
+      { icon: 'scatter', name: 'Scatter', desc: 'Randomized polygons and splatter sprayed along the stroke', key: '' },
+      { icon: 'blind-contour', name: 'Blind Contour', desc: 'Stroke feedback hidden while drawing — train hand-eye coordination', key: '' },
+      { icon: 'waves', name: 'Displace', desc: 'Warps generated shapes with smooth random noise — less predictable, good for randomisation', key: '' },
+      { icon: 'swap', name: 'Alternate colors', desc: 'Strokes alternate foreground/background colours so overlaps punch out', key: '' },
+      { icon: 'mirror', name: 'Mirror', desc: 'Mirror horizontally, vertically, or both at once; combine with radial axes for kaleidoscope symmetry', key: '' },
+    ],
+  },
+  {
     title: 'Canvas & Navigation',
     items: [
       { icon: 'plus', name: 'Zoom in', desc: 'Zoom into canvas center', key: '+ / =' },

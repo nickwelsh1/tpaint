@@ -323,6 +323,7 @@
   }
   .tp-segmented {
     display: flex;
+    flex-wrap: wrap;
     background: var(--tp-surface-2);
     border-radius: var(--tp-radius-s);
     padding: 3px;

@@ -350,7 +350,7 @@ async function boot() {
     doc.batcher.mesh.visible = !strokeIsAlchemy;
     doc.alchemyEngine.mesh.visible = strokeIsAlchemy;
     if (strokeIsAlchemy) {
-      doc.alchemyEngine.beginStroke(alchemy, currentColor(), p);
+      doc.alchemyEngine.beginStroke(alchemy, { fg: currentColor(), bg: store.get('settings').colorBg || '#ffffff' }, p);
     } else {
       doc.brushEngine.beginStroke(getEffectiveBrush(), currentColor(), p);
     }

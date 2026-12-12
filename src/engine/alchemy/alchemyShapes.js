@@ -140,3 +140,102 @@ export function mirrorPoints(sym, canvasSize, points) {
   }
   return lists;
 }
+
+/**
+ * X Shapes: port of Alchemy's XShapes module. The stroke polyline does not
+ * follow the cursor — each new point jumps perpendicular to the cursor's
+ * motion by a distance scaled with cursor speed (and growing with stroke
+ * length), so consecutive long slashes cross over each other forming the
+ * signature X lattice. Tessellated here as thin ribbon quads.
+ * Returns { vertices, indices } or null.
+ */
+export function xshapeStrips(points, reach = 22, lineWidth = 2) {
+  if (!points || points.length < 3) return null;
+  const pts = simplifyPath(points, 3);
+  const n = pts.length;
+  if (n < 3) return null;
+
+  // Build the zigzag polyline.
+  const zig = [{ x: pts[0].x, y: pts[0].y }];
+  let speedSum = 0;
+  let speedCount = 0;
+  const maxSegments = 780; // mesh budget guard (4 verts per segment)
+  for (let i = 1; i < n && zig.length < maxSegments + 1; i++) {
+    const cur = pts[i];
+    const prev = pts[i - 1];
+    const speed = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    speedSum += speed;
+    speedCount++;
+    if (speedCount > 8) {
+      speedSum -= speed / 8; // crude rolling decay — keeps the window roughly 8 samples
+      speedCount = 8;
+    }
+    const avg = speedCount ? speedSum / speedCount : speed;
+    const dist = (i * 0.01 + avg / 2) * reach;
+    if (dist < 2) {
+      zig.push({ x: prev.x, y: prev.y });
+      continue;
+    }
+    const angle = Math.atan2(prev.y - cur.y, prev.x - cur.x) - Math.PI / 2;
+    zig.push({
+      x: prev.x + dist * Math.cos(angle),
+      y: prev.y + dist * Math.sin(angle),
+    });
+  }
+  if (zig.length < 2) return null;
+
+  // Tessellate each zigzag segment into a thin ribbon quad.
+  const half = Math.max(0.75, lineWidth * 0.5);
+  const verts = [];
+  const indices = [];
+  for (let i = 0; i < zig.length - 1; i++) {
+    const a = zig[i];
+    const b = zig[i + 1];
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) continue;
+    dx /= len;
+    dy /= len;
+    const nx = -dy * half;
+    const ny = dx * half;
+    const base = verts.length / 2;
+    verts.push(
+      a.x + nx, a.y + ny,
+      a.x - nx, a.y - ny,
+      b.x + nx, b.y + ny,
+      b.x - nx, b.y - ny,
+    );
+    indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  }
+  if (!indices.length) return null;
+  return { vertices: verts, indices };
+}
+
+/**
+ * Displace: coherent low-frequency noise offset applied to stroke samples
+ * before geometry generation. White per-sample noise cancels out on dense
+ * strokes (reads as slight fuzz), so this uses a sum of sinusoids with
+ * stroke-seeded phases — the whole shape warps and wanders organically.
+ * Deterministic on (index, seed) so the shape does not shimmer frame-to-frame
+ * while drawing. amount 0..1 (max ~40px per axis), seed varies per stroke.
+ */
+export function displacePoints(points, amount, seed = 0) {
+  if (!amount || amount <= 0) return points;
+  const mag = amount * 40;
+  const s = seed * 7.13 + 1.7;
+  const p1 = Math.sin(s * 12.9898) * 43758.5453;
+  const p2 = Math.sin(s * 39.3468) * 24634.6345;
+  const p3 = Math.sin(s * 78.2330) * 13579.2468;
+  const ph1 = (p1 - Math.floor(p1)) * Math.PI * 2;
+  const ph2 = (p2 - Math.floor(p2)) * Math.PI * 2;
+  const ph3 = (p3 - Math.floor(p3)) * Math.PI * 2;
+  const out = new Array(points.length);
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const nx = Math.sin(i * 0.11 + ph1) * 0.65 + Math.sin(i * 0.031 + ph2) * 0.35;
+    const ny = Math.sin(i * 0.13 + ph3) * 0.65 + Math.sin(i * 0.023 + ph1) * 0.35;
+    out[i] = { ...p, x: p.x + nx * mag, y: p.y + ny * mag };
+  }
+  return out;
+}

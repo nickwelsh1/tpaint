@@ -47,6 +47,7 @@ export const TP_ICONS = [
   ['mirror-v', { name: 'flip-vertical' }],
   ['ribbon', { custom: true }],
   ['auto-fill-lasso', { custom: true }],
+  ['x-shapes', { custom: true }],
   ['scatter', { custom: true }],
   ['blind-contour', { custom: true }],
   // --- selection ---

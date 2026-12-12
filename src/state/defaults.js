@@ -153,11 +153,13 @@ export const DEFAULT_SYMMETRY = {
 
 export const DEFAULT_ALCHEMY = {
   enabled: false,
-  mode: 'ribbon',   // ribbon | autofill | scatter | blind
+  mode: 'ribbon',   // ribbon | autofill | xshapes | scatter | blind
   ribbonWidth: 22,
   fillMode: 'flat', // flat | gradient
   scatterShape: 'polygon',
   scatterAmount: 5,
+  displace: 0,      // 0..1 random displacement of stroke samples
+  invert: false,    // strokes alternate fg/bg colors
 };
 
 export const DEFAULT_SETTINGS = {

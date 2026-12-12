@@ -11,6 +11,8 @@ import {
   scatterShapes,
   tessellateScatter,
   mirrorPoints,
+  xshapeStrips,
+  displacePoints,
 } from './alchemyShapes.js';
 
 const MAX_VERTS = 4096;
@@ -103,23 +105,30 @@ export class AlchemyEngine {
     this._sym = sym;
   }
 
-  beginStroke(cfg, hexColor, p0) {
+  beginStroke(cfg, colors, p0) {
     this.cfg = cfg;
     this.active = true;
     this.points.length = 0;
     this.indices.fill(0);
     this._prevIdxCount = 0;
-    const rgb = hexToRgb(hexColor);
+    // Accepts either a hex string (legacy) or { fg, bg }. When invert is on,
+    // strokes alternate foreground/background so overlaps punch out — the
+    // Alchemy black/white interplay generalized to any two colors.
+    const pair = typeof colors === 'string' ? { fg: colors, bg: colors } : colors;
+    this._strokeIndex = (this._strokeIndex || 0) + 1;
+    const inverted = cfg.invert && this._strokeIndex % 2 === 0;
+    const rgb = hexToRgb(inverted ? pair.bg : pair.fg);
+    const rgbB = hexToRgb(inverted ? pair.fg : pair.bg);
     const a = cfg.opacity ?? 0.9;
     const u = this.shader.resources.fillUniforms.uniforms;
     u.uColorA[0] = (rgb.r / 255) * a;
     u.uColorA[1] = (rgb.g / 255) * a;
     u.uColorA[2] = (rgb.b / 255) * a;
     u.uColorA[3] = a;
-    // gradient target: slight value shift of same hue
-    u.uColorB[0] = (rgb.r / 255) * a * 0.55;
-    u.uColorB[1] = (rgb.g / 255) * a * 0.55;
-    u.uColorB[2] = (rgb.b / 255) * a * 0.55;
+    // gradient target: the counterpart color (bg normally, fg when inverted)
+    u.uColorB[0] = (rgbB.r / 255) * a;
+    u.uColorB[1] = (rgbB.g / 255) * a;
+    u.uColorB[2] = (rgbB.b / 255) * a;
     u.uColorB[3] = a;
     u.uGradient = cfg.fillMode === 'gradient' ? 1 : 0;
     this._addPoint(p0);
@@ -163,12 +172,17 @@ export class AlchemyEngine {
     this._maxx = -Infinity;
     this._maxy = -Infinity;
 
-    const copies = mirrorPoints(this._sym, this._canvasSize, this.points);
+    // Displace applies to the raw stroke before symmetry expansion so all
+    // mirrored copies share one coherent noise field.
+    const source = displacePoints(this.points, cfg.displace || 0, this._strokeIndex || 0);
+    const copies = mirrorPoints(this._sym, this._canvasSize, source);
     for (const pts of copies) {
       if (cfg.mode === 'ribbon' || cfg.mode === 'blind') {
         this._appendRibbon(pts, cfg);
       } else if (cfg.mode === 'autofill') {
         this._appendLasso(pts);
+      } else if (cfg.mode === 'xshapes') {
+        this._appendXShapes(pts, cfg);
       } else if (cfg.mode === 'scatter') {
         this._appendScatter(pts, cfg);
       }
@@ -235,6 +249,12 @@ export class AlchemyEngine {
     const tri = triangulateLasso(pts);
     if (!tri) return 0;
     return this._appendMesh(tri.vertices, tri.indices);
+  }
+
+  _appendXShapes(pts, cfg) {
+    const mesh = xshapeStrips(pts, cfg.ribbonWidth || 22, 2);
+    if (!mesh) return 0;
+    return this._appendMesh(mesh.vertices, mesh.indices);
   }
 
   _appendScatter(pts, cfg) {
