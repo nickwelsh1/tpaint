@@ -21,6 +21,7 @@ export const TP_ICONS = [
   ['redo', { name: 'arrow-clockwise' }],
   ['fit-screen', { name: 'arrows-out' }],
   ['zen', { custom: true }],
+  ['color-wheel', { custom: true }],
   ['eye', { name: 'eye' }],
   ['eye-off', { name: 'eye-slash' }],
   // --- tools ---

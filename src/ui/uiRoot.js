@@ -100,7 +100,6 @@ export function createUiRoot(appRoot, ctx) {
         initial: ctx.getColor(),
         swatches: ctx.getSwatches(),
         onColor: (hex) => ctx.onColor?.(hex),
-        getJitter: ctx.getJitter,
       });
       body.append(activeColorPicker.el);
     },

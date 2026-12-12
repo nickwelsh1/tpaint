@@ -1,6 +1,7 @@
 // Brush panel: presets + pinned favorites grid, Tip / Dynamics / Grain tabs.
 import { el, icon, slider, row, toggle, segmented } from '../dom.js';
 import { maxBrushSize } from '../../state/defaults.js';
+import { hsvToHex, hexToHsv, createRng, clamp01 } from '../../engine/brushes/colorMath.js';
 
 // Tab selection persists across sheet rebuilds: the sheet refreshes in place
 // when the active brush changes externally (pinned strip / keyboard), and
@@ -162,6 +163,33 @@ export function buildBrushPanel(body, ctx) {
     );
   }
 
+  // Live jitter preview chips: sample the current colour through the active
+  // brush's jitter parameters. Rendered under Grain scale (the chips used to
+  // live in the colour picker, far from the settings they visualise). The
+  // render fn is registered with main.js so colour-picking updates the chips
+  // live while both sheets are open side by side.
+  function jitterPreviewRow() {
+    const rowEl = el('div', { class: 'tp-jitter-preview' });
+    function render() {
+      rowEl.textContent = '';
+      const j = ctx.getJitter?.() || { h: 0, s: 0, v: 0 };
+      const hex = (ctx.getColor?.() || '#e63946');
+      rowEl.append(el('span', { class: 'tp-row-label', text: 'Jitter', style: { flex: '0 0 auto' } }));
+      const rng = createRng(99);
+      const base = hexToHsv(hex);
+      for (let i = 0; i < 6; i++) {
+        const dh = (rng() - 0.5) * 2 * (j.h || 0);
+        const ds = (rng() - 0.5) * 2 * (j.s || 0);
+        const dv = (rng() - 0.5) * 2 * (j.v || 0);
+        const chipHex = hsvToHex(base.h + dh, clamp01(base.s + ds), clamp01(base.v + dv));
+        rowEl.append(el('div', { class: 'tp-jitter-chip', style: { background: chipHex } }));
+      }
+    }
+    render();
+    ctx.registerJitterPreview?.(render);
+    return rowEl;
+  }
+
   function renderGrain() {
     const brush = getActiveBrush();
     content.append(
@@ -178,6 +206,7 @@ export function buildBrushPanel(body, ctx) {
       })),
       brushSlider('Grain depth', 'grainDepth', 0, 1, 0.01),
       brushSlider('Grain scale', 'grainScale', 0.3, 3, 0.05),
+      jitterPreviewRow(),
       brushSlider('Hue jitter', 'jitterH', 0, 0.2, 0.005),
       brushSlider('Sat jitter', 'jitterS', 0, 0.5, 0.01),
       brushSlider('Val jitter', 'jitterV', 0, 0.5, 0.01),

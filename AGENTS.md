@@ -26,6 +26,9 @@ Tiered approach — follow strictly:
 - Render pipes present at runtime can be inspected via `renderer.renderPipes` keys.
 - Do not copy layer textures by mutating a live scene sprite's visibility/alpha and rendering it directly: Pixi render-group display state can remain cached and hidden layers copy blank. Use a neutral unparented stamp `Sprite` in a temporary `Container` (see `layerManager.duplicateLayer`).
 
+## Icon sprite
+- Icons compile into a virtual sprite module at build time from `src/ui/icons/iconList.js` + `src/ui/icons/custom/*.svg`. The dev server does NOT watch for added icons — restart `pnpm dev` after adding a new SVG or list entry or the icon renders blank.
+- Machine-specific notes follow.
 ## Environment quirks (this machine)
 - **@playwright/test runner hangs on Node 26** (`module.register` deprecation). E2E tests drive the Playwright *library API* directly via `tests/e2e/runner.mjs` — do not use `playwright test`.
 - **Playwright browser downloads stall** on this machine; tests use system Chrome via `chromium.launch({ channel: 'chrome' })` (Edge automation exits instantly — Chrome works).

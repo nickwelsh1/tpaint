@@ -553,6 +553,7 @@ async function boot() {
     store.patch('settings', { color: hex });
     ui?.quickPill.setColor(hex);
     if (syncPicker) ui?.syncColor(hex);
+    jitterPreviewRender?.();
     persistSettingsSoon();
   }
 
@@ -1027,10 +1028,19 @@ async function boot() {
   }
 
   // ---------------- UI contexts ----------------
+  // Active jitter-preview render fn (grain tab of the brush sheet). Rebuilt
+  // sheets re-register; stale closures write into detached DOM, harmlessly.
+  let jitterPreviewRender = null;
   const brushPanelCtx = {
     getBrushes: allBrushes,
     getActiveBrush,
     setActiveBrush: (id) => selectBrush(id),
+    getColor: () => store.get('settings').color,
+    getJitter: () => {
+      const b = getActiveBrush();
+      return { h: b.jitterH, s: b.jitterS, v: b.jitterV };
+    },
+    registerJitterPreview: (fn) => { jitterPreviewRender = fn; },
     updateBrush: (partial) => {
       let brush = getActiveBrush();
       // Copy-on-write BEFORE any mutation: builtin entries are shared module
