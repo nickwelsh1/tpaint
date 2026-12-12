@@ -392,19 +392,25 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor 
     'aria-label': 'Toggle color wheel',
     'data-ui': 'button',
   }, [icon('color-wheel')]);
-  const modeRow = el('div', { class: 'tp-picker-moderow' }, [modeBtn]);
+  // Toggle sits in a slim column right of the picking surface instead of
+  // claiming a full row of vertical space; the empty column space below the
+  // button remains grabbable scroll room on mobile.
+  const modeCol = el('div', { class: 'tp-picker-modecol' }, [modeBtn]);
 
   const root = el('div', { class: 'tp-color-picker' });
 
   function renderMode() {
     root.textContent = '';
-    root.append(modeRow, swatchRow);
+    root.append(swatchRow);
+    const surfaceRow = el('div', { class: 'tp-picker-surface-row' });
     if (mode === 'wheel') {
-      root.append(wheelBox, wheelChannels, hexRow);
+      surfaceRow.append(wheelBox, modeCol);
+      root.append(surfaceRow, wheelChannels, hexRow);
       paintWheel();
       positionWheelCursor();
     } else {
-      root.append(svBox, boxChannels, hexRow);
+      surfaceRow.append(svBox, modeCol);
+      root.append(surfaceRow, boxChannels, hexRow);
       paintSv();
       positionCursors();
       positionHue();

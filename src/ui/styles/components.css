@@ -561,7 +561,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 7px;
-    margin-top: 12px;
+    margin-top: 0;
+    margin-bottom: 10px;
   }
   .tp-swatch {
     width: 26px;
@@ -960,17 +961,35 @@
 
   .tp-hidden { display: none !important; }
 /* ---- color picker: wheel mode, layout polish ---- */
-  .tp-picker-moderow {
+  .tp-picker-surface-row {
     display: flex;
-    justify-content: flex-end;
-    margin-bottom: 6px;
+    align-items: flex-start;
+    gap: 8px;
   }
-  .tp-picker-moderow .tp-btn {
-    width: 30px;
-    height: 30px;
+  /* surface flexes to fill the row minus the toggle column; width:auto
+     overrides the standalone 100% width and the mobile narrowing calc —
+     inside the row the mode column IS the right-side scroll room */
+  .tp-picker-surface-row .tp-svbox,
+  .tp-picker-surface-row .tp-colorwheel {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .tp-picker-modecol {
+    flex: none;
+    width: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .tp-picker-modecol .tp-btn {
+    width: 32px;
+    height: 32px;
     color: var(--tp-text-dim);
   }
-  .tp-picker-moderow .tp-btn.is-active {
+  .tp-picker-modecol .tp-btn.is-active {
     color: var(--tp-accent);
     background: rgba(91, 140, 255, 0.16);
   }
@@ -1017,15 +1036,5 @@
     color: inherit;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-  }
-  /* mobile: narrow the picking surfaces so finger-width scroll room exists
-     at the panel sides — the surfaces themselves cannot scroll the sheet */
-  @container (max-width: 899px) {
-    #ui-stage .tp-svbox,
-    #ui-stage .tp-colorwheel {
-      width: calc(100% - 56px);
-      margin-left: auto;
-      margin-right: auto;
-    }
   }
 }
