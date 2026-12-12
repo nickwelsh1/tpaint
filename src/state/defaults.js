@@ -44,7 +44,7 @@ export const DEFAULT_BRUSHES = [
     pressureSize: 0.7, pressureOpacity: 0.2, smoothing: 0.15,
     tiltElongation: 1.2, azimuthRotate: true,
     grain: 'impasto', grainDepth: 0.9, grainScale: 1.6,
-    jitterH: 0.01, jitterS: 0.04, jitterV: 0.08, bristles: 0, velocityFan: 0.4,
+    jitterH: 0.01, jitterS: 0.04, jitterV: 0.08, bristles: 0, velocityFan: 0.4, smear: 0.3,
     blendMode: 'normal',
   },
   {

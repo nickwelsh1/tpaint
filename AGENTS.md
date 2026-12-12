@@ -65,6 +65,12 @@ Tiered approach — follow strictly:
 - `openArtwork` with the SAME id is a no-op (`memory is authoritative`), EXCEPT the context-loss recovery path which passes `forceReload: true` because in-memory textures are precisely what's corrupt there.
 - Regression coverage: `gallery fast-reopen of current artwork never erases pixels` in tests/e2e/features.mjs.
 
+## Smear engine (brushes/smearPipeline.js)
+- Brush param `smear` (0-1, Dynamics tab) advects the LAYER texture mid-stroke — unlike stamps it bypasses the wet buffer, so undo before-bytes must come from the backup texture GPU-copied at stroke begin (`captureStrokePatch(layer, 'before', backup)`), and stroke cancellation restores from that backup.
+- Advection ping-pongs the layer texture with an owned scratch texture via O(1) swap (same pattern as bakePipeline); texture objects float between pipelines — always reference `layer.texture` dynamically, never cache it.
+- Physics model: fractional coupling (CARRY=0.9) makes paint slip out of the brush kernel after ~1-2 brush radii — transport is finite BY CONSTRUCTION; don't "fix" the limited distance away. Background-colour pixels are dry (never move) but can be smeared onto; wetness is unpremultiplied colour distance from bg.
+- Testing trap: a depositing smear brush covers its own smear trail — verify advection either by driving `doc.smearPipeline` directly or with white-on-white (invisible deposit); uniform white canvases smear to themselves (vacuous test). Direct driving skips the app's requestRender — screenshots look stale; pixel reads are the truth.
+
 ## Known gaps / follow-ups
 - Bundle audit: unreachable Pixi `browserAll`/`webworkerAll` environment chunks are now stubbed out by `build/vite-plugin-pixi-webgl-only.js`. Remaining lazy chunks are fflate (`browser-*.js`, artpack import/export) and ag-psd (`index-*.js`, PSD export). Production startup was network-audited on 2026-12-11: only the entry JS chunk loads before interaction, so do not treat those lazy chunks as startup cost.
 - Undo entries for pixel patches pass through unswapped by design (undo writes beforePixels, redo writes afterPixels) — verified byte-exact by e2e.

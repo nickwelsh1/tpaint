@@ -205,6 +205,7 @@ export function buildBrushPanel(body, ctx) {
       })),
       brushSlider('Bristles', 'bristles', 0, 6, 1),
       brushSlider('Velocity fan', 'velocityFan', 0, 1.5, 0.05),
+      brushSlider('Smear', 'smear', 0, 1, 0.01),
     );
   }
 

@@ -109,8 +109,11 @@ export class UndoManager {
   /**
    * Capture before/after patches around a bake. Call BEFORE baking with
    * phase='before' and after with phase='after'. Rect is clamped to canvas.
+   * Smearing strokes mutate the layer mid-stroke, so they pass a backup
+   * texture snapshot taken at stroke begin as `sourceOverride` — reading the
+   * live texture would capture already-smeared bytes.
    */
-  captureStrokePatch(layer, phase) {
+  captureStrokePatch(layer, phase, sourceOverride = null) {
     if (!this._strokeRect) return;
     const rect = clampRect(this._strokeRect, this.layerManager.width, this.layerManager.height);
     if (isEmpty(rect)) {
@@ -122,7 +125,7 @@ export class UndoManager {
         type: 'pixel-patch',
         layerId: layer.id,
         rect,
-        beforePixels: this.readPatch(layer.texture, rect),
+        beforePixels: this.readPatch(sourceOverride || layer.texture, rect),
         afterPixels: null,
       };
     } else if (phase === 'after' && this._pendingStroke) {

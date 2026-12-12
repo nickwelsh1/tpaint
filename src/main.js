@@ -13,6 +13,7 @@ import { createProceduralTextures } from './engine/brushes/textureFactory.js';
 import { createBrushShader } from './engine/brushes/brushShader.js';
 import { StampBatcher } from './engine/brushes/stampBatcher.js';
 import { BrushEngine } from './engine/brushes/brushEngine.js';
+import { SmearPipeline } from './engine/brushes/smearPipeline.js';
 import { AlchemyEngine } from './engine/alchemy/alchemyEngine.js';
 import { symmetricCopies } from './engine/alchemy/symmetry.js';
 import { SelectionManager } from './engine/selection/selectionManager.js';
@@ -101,6 +102,7 @@ async function boot() {
         layer.texture.destroy(true);
       }
       doc.bakePipeline.destroy();
+      doc.smearPipeline.destroy();
       doc.selection.destroy();
       doc.pivot?.destroy();
       doc.layerManager.container.removeChildren();
@@ -126,6 +128,8 @@ async function boot() {
       height,
       layersContainer: ctx.layersContainer,
     });
+
+    const smearPipeline = new SmearPipeline({ renderer, width, height });
 
     const undoManager = new UndoManager({
       renderer,
@@ -184,7 +188,7 @@ async function boot() {
 
     doc = {
       width, height, meta,
-      layerManager, bakePipeline, undoManager, selection,
+      layerManager, bakePipeline, smearPipeline, undoManager, selection,
       brushShader, batcher, brushEngine, alchemyEngine, strokeContainer,
       gridOverlay, ants, pivot,
       activeTool: store.get('settings').activeTool || 'brush',
@@ -312,6 +316,7 @@ async function boot() {
   // ---------------- stroke coordination ----------------
   let stroking = false;
   let strokeIsAlchemy = false;
+  let smearing = false;
   let selectDrag = null; // marquee in progress
 
   function currentColor() {
@@ -352,7 +357,22 @@ async function boot() {
     if (strokeIsAlchemy) {
       doc.alchemyEngine.beginStroke(alchemy, { fg: currentColor(), bg: store.get('settings').colorBg || '#ffffff' }, p);
     } else {
-      doc.brushEngine.beginStroke(getEffectiveBrush(), currentColor(), p);
+      const effBrush = getEffectiveBrush();
+      doc.brushEngine.beginStroke(effBrush, currentColor(), p);
+      // Smearing brushes mutate the layer texture mid-stroke (not just the
+      // wet buffer): snapshot the pristine layer now so undo before-bytes
+      // and stroke cancellation can both restore it.
+      smearing = (effBrush.smear || 0) > 0 && tool !== 'eraser';
+      if (smearing) {
+        const layer = doc.layerManager.activeLayer;
+        if (layer) {
+          const bgc = hexToRgb(store.get('settings').colorBg || '#ffffff');
+          doc.smearPipeline.beginStroke(layer, { r: bgc.r / 255, g: bgc.g / 255, b: bgc.b / 255 });
+          doc.smearPipeline.addPoint(p.x, p.y);
+        } else {
+          smearing = false;
+        }
+      }
     }
     doc.bakePipeline.wetSprite.visible = true;
     doc.bakePipeline.wetSprite.blendMode = tool === 'eraser' ? 'erase' : 'normal';
@@ -375,6 +395,7 @@ async function boot() {
         doc.alchemyEngine.moveTo(p);
       } else {
         doc.brushEngine.moveTo(p);
+        if (smearing) doc.smearPipeline.addPoint(p.x, p.y);
       }
     }
     flushStroke();
@@ -405,10 +426,14 @@ async function boot() {
 
     const tool = doc.activeTool;
     const erase = tool === 'eraser';
-    doc.undoManager.captureStrokePatch(layer, 'before');
+    doc.undoManager.captureStrokePatch(layer, 'before', smearing ? doc.smearPipeline.backupTexture : null);
     doc.bakePipeline.bake(layer, { erase, alphaLock: layer.alphaLock });
     doc.undoManager.captureStrokePatch(layer, 'after');
     doc.undoManager.endStrokeCapture();
+    if (smearing) {
+      doc.smearPipeline.endStroke();
+      smearing = false;
+    }
 
     doc.bakePipeline.wetSprite.visible = false;
     persistence.scheduleSave(artworkId, layer.id);
@@ -425,6 +450,18 @@ async function boot() {
       // wet for alchemy accumulates; clear happens at bake.
     } else {
       doc.brushEngine.flush(renderer, doc.strokeContainer, doc.bakePipeline.wetTexture);
+      if (smearing) {
+        const layer = doc.layerManager.activeLayer;
+        if (layer) {
+          const selTex = doc.bakePipeline.getSelectionTexture ? doc.bakePipeline.getSelectionTexture() : null;
+          const dirty = doc.smearPipeline.flush(layer, {
+            radius: Math.max(2, sliderSizePx * 0.5),
+            strength: getEffectiveBrush().smear || 0,
+            selTex,
+          });
+          if (dirty) doc.undoManager.expandDirty(dirty.x, dirty.y, dirty.radius);
+        }
+      }
     }
     requestRender();
   }
@@ -441,6 +478,12 @@ async function boot() {
     ui?.edgeSliders.setStroking(false);
     if (strokeIsAlchemy) doc.alchemyEngine.endStroke();
     else doc.brushEngine.endStroke();
+    if (smearing) {
+      doc.smearPipeline.endStroke();
+      smearing = false;
+      const layer = doc.layerManager.activeLayer;
+      if (layer) doc.smearPipeline.restoreFromBackup(layer);
+    }
     doc.bakePipeline.clearWet();
     doc.bakePipeline.wetSprite.visible = false;
     doc.undoManager.endStrokeCapture();

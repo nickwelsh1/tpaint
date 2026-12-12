@@ -182,18 +182,26 @@ export class BrushEngine {
     const perpX = -Math.sin(angle);
     const perpY = Math.cos(angle);
 
-    this._queueOne(x, y, size, elongX, elongY, angle, p);
-
     if (bristles > 0) {
-      const spread = size * 0.55 * (1 + fan);
+      // Rake: the bristles ARE the stroke — stamping a full-size center dab
+      // as well merges everything into a solid line. Prongs are thin and
+      // evenly spaced; width derives from the inter-prong gap so distinct
+      // separated marks survive at any bristle count.
+      const width = size * (1 + fan * 0.5);
+      const half = width * 0.5;
+      const gap = bristles === 1 ? width : width / (bristles - 1);
+      const prongSize = Math.max(1.5, Math.min(size * 0.3, gap * 0.55));
       for (let i = 0; i < bristles; i++) {
         const t = bristles === 1 ? 0 : (i / (bristles - 1)) * 2 - 1;
-        const ox = perpX * t * spread + (this._rng() - 0.5) * 1.5;
-        const oy = perpY * t * spread + (this._rng() - 0.5) * 1.5;
-        const s = size * (0.35 + 0.3 * (1 - Math.abs(t)));
-        this._queueOne(x + ox, y + oy, s, elongX, elongY, angle, p);
+        const ox = perpX * t * half + (this._rng() - 0.5) * 1.2;
+        const oy = perpY * t * half + (this._rng() - 0.5) * 1.2;
+        this._queueOne(x + ox, y + oy, prongSize, elongX, elongY, angle, p);
       }
-    } else if (fan > 0.05) {
+    } else {
+      this._queueOne(x, y, size, elongX, elongY, angle, p);
+    }
+
+    if (bristles === 0 && fan > 0.05) {
       // subtle width fanning without discrete bristles
       const n = 1 + Math.round(fan * 2);
       for (let i = 1; i <= n; i++) {
