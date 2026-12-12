@@ -11,7 +11,7 @@ let lastActiveTab = 'presets';
 export function buildBrushPanel(body, ctx) {
   const {
     getBrushes, getActiveBrush, setActiveBrush, updateBrush,
-    pinnedIds, togglePin, onSaveCustom,
+    pinnedIds, togglePin, onSaveCustom, showPinnedRow,
   } = ctx;
 
   const tabs = el('div', { class: 'tp-tabs', role: 'tablist' });
@@ -43,6 +43,32 @@ export function buildBrushPanel(body, ctx) {
         renderContent();
       });
       tabs.append(btn);
+    }
+  }
+
+  const pinnedRow = el('div', { class: 'tp-brush-panel__pinned-row' });
+
+  function renderPinnedRow() {
+    pinnedRow.textContent = '';
+    if (!showPinnedRow?.()) return;
+    const activeId = getActiveBrush()?.id;
+    for (const id of pinnedIds().slice(0, 8)) {
+      const brush = getBrushes().find((b) => b.id === id);
+      if (!brush) continue;
+      const btn = el('button', {
+        class: `tp-btn tp-brush-panel__pinned-btn tp-brush-panel__pinned-btn--${brush.id}${brush.id === activeId ? ' is-active' : ''}`,
+        type: 'button',
+        title: brush.name,
+        'aria-label': brush.name,
+        'aria-pressed': brush.id === activeId ? 'true' : 'false',
+        'data-ui': 'button',
+      }, [icon(brush.icon || 'brush')]);
+      btn.addEventListener('click', () => {
+        setActiveBrush(brush.id);
+        renderPinnedRow();
+        renderContent();
+      });
+      pinnedRow.append(btn);
     }
   }
 
@@ -81,10 +107,12 @@ export function buildBrushPanel(body, ctx) {
       pin.addEventListener('click', (e) => {
         e.stopPropagation();
         togglePin(brush.id);
+        renderPinnedRow();
         renderContent();
       });
       const activate = () => {
         setActiveBrush(brush.id);
+        renderPinnedRow();
         renderContent();
       };
       cell.append(pin);
@@ -215,5 +243,7 @@ export function buildBrushPanel(body, ctx) {
 
   renderTabs();
   renderContent();
+  renderPinnedRow();
+  if (showPinnedRow?.()) body.append(pinnedRow);
   body.append(tabs, content);
 }

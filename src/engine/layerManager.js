@@ -120,9 +120,32 @@ export class LayerManager {
     }
   }
 
+  /** "X copy", then "X copy 2", "X copy 3"… — never collides with a live name. */
+  _uniqueCopyName(base) {
+    const used = new Set(this.layers.map((l) => l.name));
+    const first = `${base} copy`;
+    if (!used.has(first)) return first;
+    for (let n = 2; ; n++) {
+      const candidate = `${base} copy ${n}`;
+      if (!used.has(candidate)) return candidate;
+    }
+  }
+
+  /**
+   * Lowest unused "Layer N" — count-based naming collides after deletes and
+   * merges (three "Layer 1"s were observed in the wild), so scan live names.
+   */
+  _nextLayerName() {
+    const used = new Set(this.layers.map((l) => l.name));
+    for (let n = 1; ; n++) {
+      const candidate = `Layer ${n}`;
+      if (!used.has(candidate)) return candidate;
+    }
+  }
+
   addLayer(name, { recordUndo = true } = {}) {
     const idx = this.activeLayerId ? this.indexOf(this.activeLayerId) + 1 : this.layers.length;
-    const layer = this._createLayer(name || `Layer ${this.layers.length + 1}`);
+    const layer = this._createLayer(name || this._nextLayerName());
     this.layers.splice(idx, 0, layer);
     this.container.addChildAt(layer.sprite, idx);
     this.activeLayerId = layer.id;
@@ -185,7 +208,7 @@ export class LayerManager {
     const idx = this.indexOf(id);
     if (idx < 0) return null;
     const src = this.layers[idx];
-    const copy = this._createLayer(`${src.name} copy`);
+    const copy = this._createLayer(this._uniqueCopyName(src.name));
     copy.opacity = src.opacity;
     copy.blendMode = src.blendMode;
     copy.visible = src.visible;

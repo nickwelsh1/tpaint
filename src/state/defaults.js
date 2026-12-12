@@ -90,7 +90,7 @@ export const LAYOUT_PRESETS = [
     id: 'phone-thumb', name: 'Phone Thumb Mode', builtin: true,
     dockPosition: 'bottom-center', sliderEdge: 'left', handedness: 'right',
     scaleFactor: 1.0, autoFadeSliders: true, floatingPalettes: false,
-    visibleWidgets: { topPill: true, quickPill: true, edgeSliders: true, pinnedBrushes: false, selectionGridBar: false, navigator: false },
+    visibleWidgets: { topPill: true, quickPill: true, edgeSliders: true, pinnedBrushes: true, selectionGridBar: false, navigator: false },
     pinnedBrushes: PINNED_DEFAULT,
   },
   {

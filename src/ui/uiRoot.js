@@ -90,7 +90,13 @@ export function createUiRoot(appRoot, ctx) {
   let activeColorPicker = null;
   sheets.register('brush', {
     title: 'Brush',
-    build: (body) => buildBrushPanel(body, ctx.brushPanelCtx),
+    // In narrow bottom-sheet mode the sheet covers the bottom pinned strip,
+    // so the panel carries its own copy of the pinned row at the top; on
+    // desktop floating palettes the strip remains visible and is not duped.
+    build: (body) => buildBrushPanel(body, {
+      ...ctx.brushPanelCtx,
+      showPinnedRow: () => !sheets._isWide(),
+    }),
   });
   sheets.register('color', {
     title: 'Color',

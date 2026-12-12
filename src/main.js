@@ -3,7 +3,7 @@
 import './ui/styles/tokens.css';
 import './ui/styles/layout.css';
 import './ui/styles/components.css';
-import { Sprite, Graphics, Container } from 'pixi.js';
+import { Sprite, Graphics, Container, Texture, BufferImageSource } from 'pixi.js';
 import { createAppContext } from './engine/appContext.js';
 import { Camera } from './engine/camera.js';
 import { LayerManager } from './engine/layerManager.js';
@@ -16,6 +16,7 @@ import { BrushEngine } from './engine/brushes/brushEngine.js';
 import { AlchemyEngine } from './engine/alchemy/alchemyEngine.js';
 import { symmetricCopies } from './engine/alchemy/symmetry.js';
 import { SelectionManager } from './engine/selection/selectionManager.js';
+import { floodFill } from './engine/selection/magicWand.js';
 import { MarchingAntsOverlay } from './engine/selection/marchingAntsFilter.js';
 import { GridOverlay } from './engine/grid/gridOverlay.js';
 import { snapToGrid } from './engine/grid/gridSnap.js';
@@ -506,24 +507,55 @@ async function boot() {
       const pixels = doc.undoManager.readFullLayer(layer);
       doc.selection.selectWand(pixels, p.x, p.y, { tolerance: 32, contiguous: !evtCtx.shiftKey });
     } else if (tool === 'fill') {
-      fillActiveLayer(layer);
+      fillActiveLayer(layer, p);
     }
   }
 
-  function fillActiveLayer(layer) {
-    // Fill through the wet pipeline so selection + alpha lock apply.
+  function fillActiveLayer(layer, p) {
+    // True flood fill: contiguous same-colour region grown from the tap
+    // point, so existing strokes act as walls and are never overwritten.
+    // (The previous implementation flat-filled the whole layer, painting
+    // over every stroke on it.) Fill rasterises through the wet pipeline
+    // so an active selection and alpha lock still constrain it.
+    const w = doc.width, h = doc.height;
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    const srcPixels = doc.undoManager.readFullLayer(layer);
+    const mask = floodFill(srcPixels, w, h, x, y, 32, true);
+    if (!mask) return;
     const color = currentColor();
     const rgb = hexToRgb(color);
-    const g = new Graphics();
-    g.rect(0, 0, doc.width, doc.height).fill({ color: (rgb.r << 16) | (rgb.g << 8) | rgb.b, alpha: sliderOpacity });
+    const a = Math.max(0, Math.min(1, sliderOpacity));
+    const pr = Math.round(rgb.r * a), pg = Math.round(rgb.g * a), pb = Math.round(rgb.b * a);
+    const pa = Math.round(a * 255);
+    const buf = new Uint8Array(w * h * 4);
+    // track the filled bounding box so the undo patch stays small
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let yy = 0; yy < h; yy++) {
+      const rowBase = yy * w;
+      for (let xx = 0; xx < w; xx++) {
+        if (!mask[rowBase + xx]) continue;
+        const i4 = (rowBase + xx) * 4;
+        buf[i4] = pr; buf[i4 + 1] = pg; buf[i4 + 2] = pb; buf[i4 + 3] = pa;
+        if (xx < x0) x0 = xx;
+        if (xx > x1) x1 = xx;
+        if (yy < y0) y0 = yy;
+        if (yy > y1) y1 = yy;
+      }
+    }
+    if (x1 < 0) return; // empty region — nothing to do
+    const source = new BufferImageSource({ resource: buf, width: w, height: h, alphaMode: 'premultiplied-alpha' });
+    const tex = new Texture({ source });
+    const sprite = new Sprite(tex);
+    sprite.eventMode = 'none';
     doc.undoManager.beginStroke();
-    doc.undoManager.expandDirty(doc.width / 2, doc.height / 2, Math.max(doc.width, doc.height));
-    renderer.render({ container: g, target: doc.bakePipeline.wetTexture, clear: true });
+    doc.undoManager.expandDirty((x0 + x1 + 1) / 2, (y0 + y1 + 1) / 2, Math.max(x1 - x0 + 1, y1 - y0 + 1));
+    renderer.render({ container: sprite, target: doc.bakePipeline.wetTexture, clear: true });
     doc.undoManager.captureStrokePatch(layer, 'before');
     doc.bakePipeline.bake(layer, { erase: false, alphaLock: layer.alphaLock });
     doc.undoManager.captureStrokePatch(layer, 'after');
     doc.undoManager.endStrokeCapture();
-    g.destroy();
+    sprite.destroy();
+    tex.destroy(true);
     persistence.scheduleSave(artworkId, layer.id);
     refreshLayerThumbsSoon(layer.id);
     refreshNavigatorSoon();
