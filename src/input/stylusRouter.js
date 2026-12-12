@@ -47,6 +47,27 @@ export class StylusRouter {
     return false;
   }
 
+  /**
+   * The OS cursor sits at the unmapped pen position and never aligns with
+   * remapped input, so once pen input is genuinely routed on a touch device
+   * (or a desktop mouse is impersonating the pen in test mode) the system
+   * cursor is hidden app-wide — the virtual reticle is the only truthful
+   * position. Desktop mice outside test mode are never routed, so they keep
+   * their cursor. Released when calibration is switched off.
+   */
+  _syncSystemCursorHiding(pointerType) {
+    const cfg = this.getTabletCfg();
+    if (!cfg || !cfg.enabled) {
+      document.body.classList.remove('tp-hide-sys-cursor');
+      return;
+    }
+    if (!this.isActive(pointerType)) return;
+    const touchDevice = (navigator.maxTouchPoints || 0) > 0;
+    if (touchDevice || (pointerType === 'mouse' && cfg.mouseTestMode)) {
+      document.body.classList.add('tp-hide-sys-cursor');
+    }
+  }
+
   _getTransform() {
     const cfg = this.getTabletCfg();
     const screenW = window.innerWidth;
@@ -136,6 +157,7 @@ export class StylusRouter {
 
   /** pen/mouse pointerdown. Returns 'ui'/'shortcut' if consumed, else 'canvas'. */
   routeDown(e) {
+    this._syncSystemCursorHiding(e.pointerType);
     if (!this.isActive(e.pointerType)) return 'canvas';
 
     // Shortcut bands live in physical tablet space and must be classified
@@ -168,6 +190,7 @@ export class StylusRouter {
 
   /** pen hover (no buttons) — move virtual cursor. */
   routeHover(e) {
+    this._syncSystemCursorHiding(e.pointerType);
     if (!this.isActive(e.pointerType)) return;
     const p = this.remapScreenPoint(e.clientX, e.clientY, e.pointerType);
     this._moveCursor(p.x, p.y);

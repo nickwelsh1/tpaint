@@ -12,6 +12,7 @@ import { buildLayersPanel } from './components/layersPanel.js';
 import { buildAlchemyPanel } from './components/alchemyPanel.js';
 import { buildSettingsPanel } from './components/layoutSettings.js';
 import { buildExportPanel } from './components/exportModal.js';
+import { initTooltipFlash } from './tooltipFlash.js';
 import { buildHelpPanel } from './components/helpPanel.js';
 import { createColorPicker } from './components/colorPicker.js';
 import { createGallery } from './components/galleryDrawer.js';
@@ -19,6 +20,7 @@ import { validateLayout, getBuiltinLayout } from '../state/layoutSchema.js';
 
 export function createUiRoot(appRoot, ctx) {
   ensureSprite();
+  initTooltipFlash();
 
   const uiStage = el('div', { id: 'ui-stage' });
   appRoot.append(uiStage);

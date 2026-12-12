@@ -83,7 +83,7 @@ export const TP_ICONS = [
   ['chisel-brush', { custom: true }],
   ['rake-brush', { custom: true }],
   ['drop', { name: 'drop' }],
-  ['stack', { name: 'stack' }],
+  ['knife', { name: 'knife' }],
   ['airbrush', { custom: true }],
   ['pencil', { name: 'pencil' }],
   ['ink-pen', { name: 'pen' }],

@@ -68,6 +68,14 @@
   }
 
   /* Virtual stylus cursor reticle. */
+  /* Tablet routing active: the OS cursor sits at the unmapped pen position,
+     which never aligns with the remapped input — only the virtual reticle
+     is truthful, so the system cursor is hidden app-wide. */
+  body.tp-hide-sys-cursor,
+  body.tp-hide-sys-cursor * {
+    cursor: none !important;
+  }
+
   .tp-cursor {
     position: fixed;
     left: -11px;

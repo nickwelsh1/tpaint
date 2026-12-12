@@ -39,7 +39,7 @@ export const DEFAULT_BRUSHES = [
     blendMode: 'normal',
   },
   {
-    id: 'impasto', name: 'Impasto', icon: 'stack', builtin: true,
+    id: 'impasto', name: 'Impasto', icon: 'knife', builtin: true,
     tip: 'block', size: 30, opacity: 1.0, spacing: 0.09, hardness: 0.85, squash: 0.35,
     pressureSize: 0.7, pressureOpacity: 0.2, smoothing: 0.15,
     tiltElongation: 1.2, azimuthRotate: true,
