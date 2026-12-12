@@ -130,3 +130,45 @@ describe('rotation deadzone (gesture logic)', () => {
     expect(total).toBeCloseTo(-0.2, 6);
   });
 });
+
+describe('rotation + flip snap regressions', () => {
+  it('zoom-fit snap preserves a deliberate 90-degree rotation', () => {
+    const cam = makeCamera(390, 844, 300, 600);
+    cam.fitToScreen();
+    cam.scale = 1;
+    cam.rotation = Math.PI / 2; // deliberate quarter turn
+    // position the rotated canvas near-exact-fit on one axis so the snap fires.
+    // At 90 deg the AABB is the rotated rect: width = canvasH, height = canvasW.
+    const bb = () => cam._screenAABB();
+    // scale so the rotated width (600) nearly fills the view width (390):
+    cam.scale = 390 / 600 * 1.02;
+    const before = bb();
+    const cx = (before.minX + before.maxX) / 2;
+    const cy = (before.minY + before.maxY) / 2;
+    cam.x += 390 / 2 - cx;
+    cam.y += 844 / 2 - cy;
+    const snapped = cam.snapZoomToFit();
+    if (snapped) {
+      expect(Math.abs(cam.rotation - Math.PI / 2)).toBeLessThan(0.001);
+    } else {
+      // if geometry did not land in the snap window the test is vacuous — fail loudly
+      throw new Error('snap did not fire; adjust test geometry');
+    }
+  });
+
+  it('edge snap moves a flipped canvas toward flush, not away', () => {
+    const cam = makeCamera(390, 844, 300, 600);
+    cam.fitToScreen();
+    cam.scale = 1;
+    cam.toggleFlipX();
+    // left edge 12px inside view; correct snap closes the gap to zero
+    cam.x = 390 - 12; // flipped: screen position mirrors around view width
+    cam.y = 100;
+    const before = cam._screenAABB();
+    const gapBefore = Math.min(Math.abs(before.minX), Math.abs(390 - before.maxX));
+    cam.snapToEdges(28);
+    const after = cam._screenAABB();
+    const gapAfter = Math.min(Math.abs(after.minX), Math.abs(390 - after.maxX));
+    expect(gapAfter).toBeLessThanOrEqual(gapBefore);
+  });
+});

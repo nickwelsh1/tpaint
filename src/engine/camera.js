@@ -201,10 +201,14 @@ export class Camera {
     const oneStep = ROTATION_SNAP + 1e-9;
     if (offQuarter > oneStep) return false; // deliberate rotation: respect it
 
-    // Tentatively zero tiny tilts so measurement uses the neat rectangle.
+    // Measure at the nearest quarter turn, not zero: exact multiples of
+    // 90 deg produce uninflated axis-aligned bounding boxes, so a deliberate
+    // 90/180/270 rotation keeps its orientation instead of whipping upright.
+    // Only the sub-step residual tilt (e.g. a stray 5 deg) is snapped away.
     const savedRotation = this.rotation;
-    if (rot !== 0) {
-      this.rotation = 0;
+    const targetRot = Math.round(turns) * quarter;
+    if (this.rotation !== targetRot) {
+      this.rotation = targetRot;
       this._dirty = true;
     }
 
@@ -252,7 +256,7 @@ export class Camera {
     if (snapX) dx = -bb.minX;
     else dy = -bb.minY;
     if (dx !== 0 || dy !== 0) {
-      this.x += dx;
+      this.x += this.flipX ? -dx : dx;
       this.y += dy;
       this._dirty = true;
       this._notify();
@@ -294,7 +298,7 @@ export class Camera {
     }
 
     if (dx !== 0 || dy !== 0) {
-      this.x += dx;
+      this.x += this.flipX ? -dx : dx;
       this.y += dy;
       this._dirty = true;
       this._notify();

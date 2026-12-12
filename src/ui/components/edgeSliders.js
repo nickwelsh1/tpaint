@@ -57,7 +57,7 @@ export function createEdgeSliders({ onSize, onOpacity, initialSize = 0.3, initia
     oninput: (v) => onSize?.(v),
   });
   const opacitySlider = vslider({
-    label: 'OPA',
+    label: 'FLOW',
     cls: 'opacity',
     initial: initialOpacity,
     format: (v) => `${Math.round(v * 100)}%`,

@@ -261,6 +261,11 @@ export function buildLayersPanel(body, ctx) {
       cls: 'tp-btn--select-from-layer',
       onClick: () => onSelectFromLayer?.(layerManager.activeLayerId),
     }),
+    iconBtn('eraser', {
+      title: 'Clear layer content (selection-safe)',
+      cls: 'tp-btn--layer-clear',
+      onClick: () => { ctx.onClearLayer?.(); render(); refreshThumbnails?.(); },
+    }),
     iconBtn('trash', {
       title: 'Delete layer',
       cls: 'tp-btn--layer-delete',

@@ -317,6 +317,7 @@ async function boot() {
   let stroking = false;
   let strokeIsAlchemy = false;
   let smearing = false;
+  let clearSpriteCache = null;
   let selectDrag = null; // marquee in progress
 
   function currentColor() {
@@ -355,7 +356,10 @@ async function boot() {
     doc.batcher.mesh.visible = !strokeIsAlchemy;
     doc.alchemyEngine.mesh.visible = strokeIsAlchemy;
     if (strokeIsAlchemy) {
-      doc.alchemyEngine.beginStroke(alchemy, { fg: currentColor(), bg: store.get('settings').colorBg || '#ffffff' }, p);
+      doc.alchemyEngine.beginStroke(alchemy, { fg: currentColor(), bg: store.get('settings').colorBg || '#ffffff' }, p, {
+        sizeScale: sliderSizePx / 24,
+        opacityScale: sliderOpacity,
+      });
     } else {
       const effBrush = getEffectiveBrush();
       doc.brushEngine.beginStroke(effBrush, currentColor(), p);
@@ -576,6 +580,39 @@ async function boot() {
       // paints — the tool only exists because mouse/pen have no long-press.
       setTool('brush');
     }
+  }
+
+  /**
+   * Clear the active layer's content — inside the selection when one is
+   * active, the whole layer otherwise. Rasterised as a full-coverage opaque
+   * eraser pass through the wet pipeline, so the bake shader applies the
+   * selection stencil and alpha lock automatically and undo captures the
+   * standard before/after pixel patch.
+   */
+  function clearActiveLayerContent() {
+    if (!doc || stroking) return;
+    const layer = doc.layerManager.activeLayer;
+    if (!layer) return;
+    if (!clearSpriteCache) {
+      clearSpriteCache = new Sprite(Texture.WHITE);
+      clearSpriteCache.eventMode = 'none';
+    }
+    clearSpriteCache.width = doc.width;
+    clearSpriteCache.height = doc.height;
+    doc.undoManager.beginStroke();
+    // Clearing is rare and inherently full-coverage; the undo byte budget
+    // governs the cost of the large patch.
+    doc.undoManager.expandDirty(doc.width / 2, doc.height / 2, Math.hypot(doc.width, doc.height) / 2);
+    renderer.render({ container: clearSpriteCache, target: doc.bakePipeline.wetTexture, clear: true });
+    doc.undoManager.captureStrokePatch(layer, 'before');
+    doc.bakePipeline.bake(layer, { erase: true, alphaLock: layer.alphaLock });
+    doc.undoManager.captureStrokePatch(layer, 'after');
+    doc.undoManager.endStrokeCapture();
+    docHasContent = true;
+    persistence.scheduleSave(artworkId, layer.id);
+    refreshLayerThumbsSoon(layer.id);
+    refreshNavigatorSoon();
+    requestRender();
   }
 
   function fillActiveLayer(layer, p) {
@@ -852,11 +889,7 @@ async function boot() {
   };
   keys.onSelectAll = () => doc?.selection.selectAll();
   keys.onDeselect = () => doc?.selection.clear();
-  keys.onDeleteLayer = () => {
-    if (doc && doc.activeTool) {
-      // delete key = clear active layer content selection-safe
-    }
-  };
+  keys.onDeleteLayer = () => clearActiveLayerContent();
   keys.onSpacePan = (active) => input.setSpacePan(active);
   keys.onAltEyedropper = () => {};
 
@@ -868,10 +901,28 @@ async function boot() {
     ui?.setSelectionContext(contextual);
   }
 
+  // Per-tool slider memory: brush and eraser sizes/opacities are independent.
+  const toolSliderMemory = {};
+  function stashToolSliders(tool) {
+    if (tool !== 'brush' && tool !== 'eraser') return;
+    toolSliderMemory[tool] = { size: sliderSizePx, opacity: sliderOpacity };
+  }
+  function restoreToolSliders(tool) {
+    const mem = toolSliderMemory[tool];
+    if (!mem) return;
+    sliderSizePx = mem.size;
+    sliderOpacity = mem.opacity;
+    ui?.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
+    ui?.edgeSliders.opacitySlider.set(sliderOpacity);
+    updateBrushCursor();
+  }
+
   function setTool(tool) {
     if (!doc) return;
+    stashToolSliders(doc.activeTool);
     doc.activeTool = tool;
     store.patch('settings', { activeTool: tool });
+    restoreToolSliders(tool);
     ui?.quickPill.setActiveTool(tool);
     doc.pivot.setVisible(!!store.get('symmetry').enabled && tool === 'alchemy');
     updateBrushCursor();
@@ -1248,6 +1299,7 @@ async function boot() {
       doc.selection.selectFromLayerPixels(pixels);
     },
     refreshThumbnails: refreshLayerThumbsSoon,
+    onClearLayer: () => clearActiveLayerContent(),
   };
 
   const alchemyPanelCtx = {

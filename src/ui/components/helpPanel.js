@@ -73,6 +73,7 @@ const SECTIONS = [
       { icon: 'plus', name: 'Zoom in', desc: 'Zoom into canvas center', key: '+ / =' },
       { icon: 'fit-screen', name: 'Zoom out', desc: 'Zoom out of canvas center', key: '-' },
       { icon: 'sliders', name: 'Brush size', desc: 'Decrease or increase brush size', key: '[ / ]' },
+      { icon: 'sliders', name: 'Flow (edge slider)', desc: 'Paint builds up within a stroke: lower flow layers colour gradually instead of capping stroke opacity', key: '' },
       { icon: 'pan-hand', name: 'Pan canvas', desc: 'Hold and drag to move view', key: 'Space' },
       { icon: 'plus', name: 'Scroll zoom', desc: 'Zoom at cursor with wheel or trackpad', key: 'Wheel' },
       { icon: 'close', name: 'Close panel', desc: 'Dismiss active side panel', key: 'Esc' },

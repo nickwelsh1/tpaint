@@ -119,8 +119,27 @@ export function tessellateScatter(shapes) {
       for (let i = 0; i < seg; i++) {
         indices.push(base, base + 1 + i, base + 1 + ((i + 1) % seg));
       }
+    } else if (s.kind === 'arc') {
+      // Ring-sector tessellation: quads between inner and outer radius along
+      // the span — solid fills have no stroke concept, so arcs bake as thin
+      // ring segments.
+      const base = verts.length / 2;
+      let a0 = s.a0;
+      let a1 = s.a1;
+      if (a1 < a0) [a0, a1] = [a1, a0];
+      const span = Math.max(0.3, a1 - a0);
+      const seg = Math.max(4, Math.min(24, Math.ceil(span / 0.35)));
+      const inner = s.r * 0.55;
+      for (let i = 0; i <= seg; i++) {
+        const ang = a0 + (i / seg) * span;
+        verts.push(s.x + Math.cos(ang) * inner, s.y + Math.sin(ang) * inner);
+        verts.push(s.x + Math.cos(ang) * s.r, s.y + Math.sin(ang) * s.r);
+      }
+      for (let i = 0; i < seg; i++) {
+        const b = base + i * 2;
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
     }
-    // arcs are stroked as thin quad strips; skipped in fill mesh for now
   }
   return { vertices: verts, indices };
 }

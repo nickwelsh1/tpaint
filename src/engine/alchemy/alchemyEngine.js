@@ -3,7 +3,7 @@
 // auto-fill lasso hulls, scatter primitives) into the wet texture.
 // Blind Contour mode hides the wet sprite during the stroke.
 import { Mesh, Geometry, Shader, GlProgram, Buffer, BufferUsage } from 'pixi.js';
-import { hexToRgb } from '../brushes/colorMath.js';
+import { hexToRgb, createRng } from '../brushes/colorMath.js';
 import {
   buildRibbonStrip,
   ribbonIndices,
@@ -15,7 +15,7 @@ import {
   displacePoints,
 } from './alchemyShapes.js';
 
-const MAX_VERTS = 4096;
+const MAX_VERTS = 16384;
 
 const FILL_VERT = /* glsl */ `
 #version 300 es
@@ -105,12 +105,17 @@ export class AlchemyEngine {
     this._sym = sym;
   }
 
-  beginStroke(cfg, colors, p0) {
+  beginStroke(cfg, colors, p0, { sizeScale = 1, opacityScale = 1 } = {}) {
     this.cfg = cfg;
     this.active = true;
     this.points.length = 0;
     this.indices.fill(0);
     this._prevIdxCount = 0;
+    this._sizeScale = sizeScale;
+    this._scatterCaches = [];
+    // Seeded per stroke: scatter shapes are generated exactly once per point
+    // (never per frame), so accumulation is stable and nothing strobes.
+    this._scatterRng = createRng((Math.random() * 0xffffffff) >>> 0);
     // Accepts either a hex string (legacy) or { fg, bg }. When invert is on,
     // strokes alternate foreground/background so overlaps punch out — the
     // Alchemy black/white interplay generalized to any two colors.
@@ -119,7 +124,7 @@ export class AlchemyEngine {
     const inverted = cfg.invert && this._strokeIndex % 2 === 0;
     const rgb = hexToRgb(inverted ? pair.bg : pair.fg);
     const rgbB = hexToRgb(inverted ? pair.fg : pair.bg);
-    const a = cfg.opacity ?? 0.9;
+    const a = (cfg.opacity ?? 0.9) * opacityScale;
     const u = this.shader.resources.fillUniforms.uniforms;
     u.uColorA[0] = (rgb.r / 255) * a;
     u.uColorA[1] = (rgb.g / 255) * a;
@@ -184,7 +189,7 @@ export class AlchemyEngine {
       } else if (cfg.mode === 'xshapes') {
         this._appendXShapes(pts, cfg);
       } else if (cfg.mode === 'scatter') {
-        this._appendScatter(pts, cfg);
+        this._appendScatter(pts, cfg, copies.indexOf(pts));
       }
     }
 
@@ -237,7 +242,7 @@ export class AlchemyEngine {
   }
 
   _appendRibbon(pts, cfg) {
-    const strip = buildRibbonStrip(pts, cfg.ribbonWidth || 22, this._stripScratch);
+    const strip = buildRibbonStrip(pts, (cfg.ribbonWidth || 22) * (this._sizeScale || 1), this._stripScratch);
     const pairs = strip.length / 4;
     if (pairs < 2) return 0;
     // strip layout is pairs (left,right); flatten directly
@@ -252,16 +257,28 @@ export class AlchemyEngine {
   }
 
   _appendXShapes(pts, cfg) {
-    const mesh = xshapeStrips(pts, cfg.ribbonWidth || 22, 2);
+    const mesh = xshapeStrips(pts, (cfg.ribbonWidth || 22) * (this._sizeScale || 1), 2);
     if (!mesh) return 0;
     return this._appendMesh(mesh.vertices, mesh.indices);
   }
 
-  _appendScatter(pts, cfg) {
-    // Only use recent points for perf
-    const recent = pts.slice(-40);
-    const shapes = scatterShapes(recent, { amount: cfg.scatterAmount || 5, shape: cfg.scatterShape || 'polygon' });
-    const mesh = tessellateScatter(shapes);
+  _appendScatter(pts, cfg, copyIndex = 0) {
+    // Generate shapes exactly once per point and accumulate them for the
+    // whole stroke. The old per-frame regeneration strobed every shape each
+    // render, and the slice(-40) window erased the stroke's own tail.
+    const cache = this._scatterCaches[copyIndex] || (this._scatterCaches[copyIndex] = { count: 0, shapes: [] });
+    const amount = cfg.scatterAmount || 5;
+    const shape = cfg.scatterShape || 'polygon';
+    const scale = this._sizeScale || 1;
+    for (let i = cache.count; i < pts.length; i++) {
+      const generated = scatterShapes([pts[i]], { amount, shape, rng: this._scatterRng });
+      if (scale !== 1) {
+        for (const s of generated) s.r *= scale;
+      }
+      cache.shapes.push(...generated);
+    }
+    cache.count = Math.max(cache.count, pts.length);
+    const mesh = tessellateScatter(cache.shapes);
     if (!mesh.indices.length) return 0;
     return this._appendMesh(mesh.vertices, mesh.indices);
   }

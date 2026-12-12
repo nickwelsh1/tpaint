@@ -63,6 +63,9 @@ export class BrushEngine {
     });
 
     this.batcher.reset();
+    this._rawX = p0.x;
+    this._rawY = p0.y;
+    this._pendingFirst = null;
     this._emitPoint(p0, true);
   }
 
@@ -72,11 +75,35 @@ export class BrushEngine {
    */
   moveTo(p) {
     if (!this.active) return;
+    this._rawX = p.x;
+    this._rawY = p.y;
     this._emitPoint(p, false);
   }
 
   /** End stroke; returns number of queued stamps still unflushed. */
   endStroke() {
+    // Directionless tap: emit the deferred first stamp as a plain dot.
+    if (this._pendingFirst) {
+      const fp = this._pendingFirst;
+      this._pendingFirst = null;
+      this._stamp(fp.x, fp.y, fp, 0);
+      this._stampsQueued++;
+    }
+    // Smoothing tail catch-up: the exponential chase lags behind the pointer,
+    // so without this strokes end visibly short of where it lifted. Chase the
+    // final raw position until converged (bounded — the chase is geometric).
+    if (this.active && this._hasLast && this._rawX !== undefined && (this.brush.smoothing || 0) > 0) {
+      for (let i = 0; i < 90; i++) {
+        const dx = this._rawX - this._smoothX;
+        const dy = this._rawY - this._smoothY;
+        if (Math.hypot(dx, dy) < 0.05) break;
+        this._emitPoint({
+          x: this._rawX, y: this._rawY,
+          t: (this._lastT || 0) + 8,
+          pressure: this._lastP?.pressure ?? 0.5,
+        }, false);
+      }
+    }
     this.active = false;
     return this._stampsQueued;
   }
@@ -91,8 +118,12 @@ export class BrushEngine {
       this._lastX = p.x;
       this._lastY = p.y;
       this._lastT = p.t || 0;
-      this._stamp(p.x, p.y, p, 0);
-      this._stampsQueued++;
+      // Defer the very first stamp: direction is unknowable at touchdown, so
+      // directional nibs (chisel, rake, squashed brushes) would leave a
+      // horizontally-oriented blotch at every stroke start. It is emitted
+      // with the first real direction below — or as a directionless dot on
+      // endStroke if the pointer never moved.
+      this._pendingFirst = p;
       return;
     }
 
@@ -104,6 +135,13 @@ export class BrushEngine {
     const dy = this._smoothY - this._lastY;
     const dist = Math.hypot(dx, dy);
     if (dist < 0.01) return;
+
+    if (this._pendingFirst) {
+      const fp = this._pendingFirst;
+      this._pendingFirst = null;
+      this._stamp(fp.x, fp.y, fp, Math.atan2(dy, dx));
+      this._stampsQueued++;
+    }
 
     const nowT = p.t || 0;
     const dt = Math.max(1, nowT - this._lastT);
@@ -161,10 +199,14 @@ export class BrushEngine {
     }
     if (brush.azimuthRotate) {
       const az = p.azimuthAngle;
-      if (az && isFinite(az) && (tiltMag > 0.02 || brush.tiltElongation > 0)) {
+      if (az && isFinite(az) && tiltMag > 0.02) {
         angle = az;
+      } else {
+        // No usable azimuth (mouse/touch or perpendicular pen): hold a steady
+        // calligraphic nib angle. Following the stroke tangent instead makes
+        // chisel nibs spin wildly through every curve.
+        angle = -Math.PI / 4;
       }
-      // else fall back to stroke direction
     }
 
     // --- color jitter (premultiplied by stamp alpha) ---
@@ -213,7 +255,17 @@ export class BrushEngine {
     }
 
     if (this.onStrokePoint) {
-      this.onStrokePoint(x, y, size * Math.max(elongX, elongY) * 0.5 + 2);
+      let spread = size * Math.max(elongX, elongY) * 0.5;
+      if (bristles > 0) {
+        // Rake prongs fan perpendicular to travel: the dirty radius must
+        // cover the full fan width plus prong radius, or undo patches leave
+        // un-erased bristle artifacts at the stroke edges.
+        const width = size * (1 + fan * 0.5);
+        const gap = bristles === 1 ? width : width / (bristles - 1);
+        const prongSize = Math.max(1.5, Math.min(size * 0.3, gap * 0.55));
+        spread = Math.max(spread, width * 0.5 + prongSize * 0.5 * Math.max(elongX, elongY));
+      }
+      this.onStrokePoint(x, y, spread + 2);
     }
   }
 
