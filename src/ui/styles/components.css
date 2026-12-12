@@ -8,6 +8,25 @@
   }
 
   /* ---- pills & buttons ---- */
+  /* Quick pill: more tools than fit on narrow phones — scroll horizontally
+     instead of clipping. Children must not shrink or the scroll area
+     collapses; pan-x lets drags starting on buttons scroll natively (the
+     browser suppresses the click when a scroll actually happens). */
+  .tp-quickpill {
+    max-width: calc(100cqw - 20px - var(--sal) - var(--sar));
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tp-quickpill::-webkit-scrollbar {
+    display: none;
+  }
+  .tp-quickpill > * {
+    flex: none;
+  }
+
   .tp-pill {
     display: flex;
     gap: 4px;
@@ -186,8 +205,27 @@
     box-shadow: var(--tp-shadow-2);
     z-index: var(--tp-z-sheet);
     transform: translateY(105%);
-    transition: transform 0.26s cubic-bezier(0.32, 0.9, 0.35, 1);
+    transition: transform 0.26s cubic-bezier(0.32, 0.9, 0.35, 1), height 0.22s ease;
     overflow: clip;
+  }
+  .tp-sheet.is-dragging {
+    transition: transform 0.26s cubic-bezier(0.32, 0.9, 0.35, 1);
+  }
+  .tp-sheet-grip {
+    touch-action: none;
+    cursor: grab;
+    position: relative;
+  }
+  /* Invisible inflated hit zone: the visible grip is only 44x5px, far below
+     a usable touch target. Pseudo-element area hit-tests as the element. */
+  .tp-sheet-grip::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: -11px;
+    bottom: -8px;
+    width: 96px;
   }
   .tp-sheet.open {
     transform: translateY(0);

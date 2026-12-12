@@ -52,12 +52,46 @@ export class SheetManager {
     const sheet = el('div', { class: `tp-sheet tp-sheet--${id} tp-sheet--${dock}`, dataset: { sheet: id } }, [grip, head, body]);
     sheet.style.display = 'none';
     this.stage.append(sheet);
-    this.sheets.set(id, { def, sheet, body, dock });
+    const entry = { def, sheet, body, dock, heightFrac: null };
+    this.sheets.set(id, entry);
 
-    // Grip drag down closes on mobile.
+    // Grip drag resizes the sheet on mobile (detents: default ~35dvh,
+    // expanded 88dvh, dismiss when released below 22%). Rationale: sheets
+    // like the colour picker overflow the default 35dvh and their body
+    // cannot be scrolled by dragging on the picker surface itself — the
+    // surface consumes drags for colour picking — so the grip is the only
+    // reliable way to bring hidden content into view. Grip is hidden on
+    // desktop floating palettes, so this never fires there.
+    let dragHeight = 0;
     makeDraggable(grip, {
+      onstart: () => {
+        dragHeight = sheet.getBoundingClientRect().height;
+        sheet.classList.add('is-dragging');
+      },
       onmove: (dx, dy) => {
-        if (dy > 60) this.close(id);
+        const stageH = this.stage.clientHeight || 1;
+        dragHeight = Math.max(48, Math.min(stageH * 0.95, dragHeight - dy));
+        sheet.style.height = `${Math.round(dragHeight)}px`;
+        sheet.style.maxHeight = 'none';
+      },
+      onend: () => {
+        sheet.classList.remove('is-dragging');
+        const stageH = this.stage.clientHeight || 1;
+        const ratio = dragHeight / stageH;
+        if (ratio < 0.22) {
+          entry.heightFrac = null;
+          sheet.style.height = '';
+          sheet.style.maxHeight = '';
+          this.close(id);
+        } else if (ratio > 0.55) {
+          entry.heightFrac = 0.88;
+          sheet.style.height = `${Math.round(stageH * 0.88)}px`;
+          sheet.style.maxHeight = 'none';
+        } else {
+          entry.heightFrac = null;
+          sheet.style.height = '';
+          sheet.style.maxHeight = '';
+        }
       },
     });
     return sheet;
@@ -81,6 +115,13 @@ export class SheetManager {
     }
     entry.body.textContent = '';
     entry.def.build(entry.body, () => this.close(id));
+    if (entry.heightFrac) {
+      entry.sheet.style.height = `${Math.round((this.stage.clientHeight || 1) * entry.heightFrac)}px`;
+      entry.sheet.style.maxHeight = 'none';
+    } else {
+      entry.sheet.style.height = '';
+      entry.sheet.style.maxHeight = '';
+    }
     entry.sheet.style.display = '';
     requestAnimationFrame(() => entry.sheet.classList.add('open'));
     this.openIds.add(id);
