@@ -19,7 +19,8 @@ const SECTIONS = [
     title: 'Tools',
     items: [
       { icon: 'brush', name: 'Brush', desc: 'Paint and pick brush presets', key: 'B' },
-      { icon: 'eyedropper', name: 'Color', desc: 'Open color picker (or Alt-click)', key: 'Alt' },
+      { icon: 'swap', name: 'Swap colours', desc: 'Exchange foreground/background — the two halves of the colour button', key: 'X' },
+      { icon: 'eyedropper', name: 'Eyedropper', desc: 'Tap canvas to pick a colour; returns to brush. Or long-press while painting, or hold Alt', key: 'I' },
       { icon: 'eraser', name: 'Eraser', desc: 'Erase from active layer', key: 'E' },
       { icon: 'alchemy', name: 'Alchemy', desc: 'Generative & symmetry brushes', key: 'A' },
       { icon: 'select-rect', name: 'Rect select', desc: 'Select a rectangular area', key: 'M' },
@@ -87,7 +88,7 @@ export function buildHelpPanel(body) {
     el('div', { class: 'tp-section-label', text: 'Touch Gestures' }),
     el('p', {
       style: { color: 'var(--tp-text-dim)', fontSize: '12px', lineHeight: '1.6', margin: '0 0 8px' },
-      text: 'Pinch to zoom/rotate · 2-finger tap undo · 3-finger tap redo.',
+      text: 'Pinch to zoom/rotate · 2-finger tap undo · 3-finger tap redo · hold still to eyedropper.',
     }),
   );
 }

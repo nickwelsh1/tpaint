@@ -11,7 +11,7 @@ import {
 const MODE_KEY = 'tpaint.colorPickerMode';
 const FORMATS = ['hex', 'rgb', 'hsl'];
 
-export function createColorPicker({ initial = '#e63946', swatches = [], onColor }) {
+export function createColorPicker({ initial = '#e63946', swatches = [], onColor, slot = 'fg', onSwap = null }) {
   let hsv = hexToHsv(initial);
   let hsl = rgbToHsl(...rgbTuple(hsvToRgb(hsv.h, hsv.s, hsv.v)));
   let mode = localStorage.getItem(MODE_KEY) === 'wheel' ? 'wheel' : 'box';
@@ -172,7 +172,26 @@ export function createColorPicker({ initial = '#e63946', swatches = [], onColor 
     formatBtn.textContent = format;
     hexInput.value = formatColor();
   });
-  const hexRow = el('div', { class: 'tp-hex-row' }, [colorChip, hexInput, formatBtn]);
+  // Slot chip marks whether this picker edits the foreground or background
+  // colour; swap exchanges the two (the touch counterpart of the X key).
+  const slotChip = el('span', {
+    class: `tp-slot-chip tp-slot-chip--${slot}`,
+    text: slot === 'bg' ? 'BG' : 'FG',
+    title: slot === 'bg' ? 'Editing background colour' : 'Editing foreground colour',
+  });
+  const hexChildren = [slotChip, colorChip, hexInput, formatBtn];
+  if (onSwap) {
+    const swapBtn = el('button', {
+      class: 'tp-btn tp-btn--swap-colors',
+      type: 'button',
+      title: 'Swap foreground/background (X)',
+      'aria-label': 'Swap foreground and background colours',
+      'data-ui': 'button',
+    }, [icon('swap')]);
+    swapBtn.addEventListener('click', () => onSwap());
+    hexChildren.push(swapBtn);
+  }
+  const hexRow = el('div', { class: 'tp-hex-row' }, hexChildren);
 
   function syncHexUi() {
     const hex = currentHex();

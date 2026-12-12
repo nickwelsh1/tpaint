@@ -31,15 +31,23 @@ export function createQuickPill({ onTool, onOpenSheet, onColorButton }) {
   });
   buttons.set('brush', brushBtn);
 
-  const colorDot = el('span', { class: 'tp-swatch-dot' });
+  // Split disc: foreground left, background right (Photoshop-style). Tap a
+  // half to edit THAT colour in the picker; X swaps them.
+  const colorDotFg = el('span', { class: 'tp-swatch-half tp-swatch-half--fg' });
+  const colorDotBg = el('span', { class: 'tp-swatch-half tp-swatch-half--bg' });
+  const colorDot = el('span', { class: 'tp-swatch-dot tp-swatch-dot--split' }, [colorDotBg, colorDotFg]);
   const colorBtn = el('button', {
     class: 'tp-btn tp-btn--color',
     type: 'button',
-    title: 'Color picker (Alt+click eyedropper)',
+    title: 'Color picker — left half foreground, right half background (X swaps)',
     'aria-label': 'Color picker',
     'data-ui': 'button',
   }, [colorDot]);
-  colorBtn.addEventListener('click', () => onColorButton?.());
+  colorBtn.addEventListener('click', (e) => {
+    const r = colorBtn.getBoundingClientRect();
+    const slot = (e.clientX - r.left) < r.width / 2 ? 'fg' : 'bg';
+    onColorButton?.(slot);
+  });
 
   const pill = el('div', { class: 'tp-pill tp-widget tp-quickpill', dataset: { ui: 'quickpill' } }, [
     brushBtn,
@@ -48,6 +56,8 @@ export function createQuickPill({ onTool, onOpenSheet, onColorButton }) {
     toolBtn('alchemy', 'alchemy', 'Alchemy generative tools (A)'),
     toolBtn('select-rect', 'select-rect', 'Rectangle select (M)'),
     toolBtn('fill', 'fill-drip', 'Fill (G)'),
+    toolBtn('eyedropper', 'eyedropper', 'Eyedropper (I) — tap canvas to pick, or long-press while painting'),
+    toolBtn('wand', 'wand', 'Magic wand (W)'),
     el('button', {
       class: 'tp-btn tp-btn--layers',
       type: 'button',
@@ -76,7 +86,11 @@ export function createQuickPill({ onTool, onOpenSheet, onColorButton }) {
       }
     },
     setColor(hex) {
-      colorDot.style.background = hex;
+      colorDotFg.style.background = hex;
+    },
+    setSwatches(fg, bg) {
+      colorDotFg.style.background = fg;
+      colorDotBg.style.background = bg;
     },
   };
 }

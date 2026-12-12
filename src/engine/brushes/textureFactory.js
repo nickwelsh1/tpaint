@@ -15,8 +15,11 @@ function makeCanvas(size) {
   return c;
 }
 
-function radialTip(ctx, size, hardness) {
-  // Alpha ramp: hard edge for hardness=1, fully soft for hardness=0.
+function radialTip(ctx, size) {
+  // PURE LINEAR radial ramp (a = 1 - d): all falloff shaping now lives in the
+  // stamp shader's hardness remap. Baking a curve here double-shapes the
+  // profile, which is why hardness never behaved like the radial gradient
+  // users expect (solid core out to the hardness fraction, zero at the rim).
   const img = ctx.createImageData(size, size);
   const data = img.data;
   const half = size / 2;
@@ -25,15 +28,7 @@ function radialTip(ctx, size, hardness) {
       const dx = (x - half + 0.5) / half;
       const dy = (y - half + 0.5) / half;
       const d = Math.sqrt(dx * dx + dy * dy);
-      // smoothstep edge controlled by hardness; hardness 1 -> step at rim
-      const edge0 = Math.min(0.999, hardness * 0.999);
-      let a;
-      if (d <= edge0) a = 1;
-      else if (d >= 1) a = 0;
-      else {
-        const t = (d - edge0) / (1 - edge0);
-        a = 1 - t * t * (3 - 2 * t);
-      }
+      const a = Math.max(0, 1 - d);
       const i = (y * size + x) * 4;
       data[i] = 255;
       data[i + 1] = 255;
@@ -70,7 +65,8 @@ function softAirbrushTip(ctx, size) {
 }
 
 function blockTip(ctx, size) {
-  // Rounded-square block: flat center, slight edge falloff — Heavypaint-ish.
+  // Linear ramp in the square metric — same contract as the round tip: the
+  // shader hardness remap shapes the falloff, the texture only encodes shape.
   const img = ctx.createImageData(size, size);
   const data = img.data;
   const half = size / 2;
@@ -79,13 +75,7 @@ function blockTip(ctx, size) {
       const dx = Math.abs(x - half + 0.5) / half;
       const dy = Math.abs(y - half + 0.5) / half;
       const d = Math.max(dx, dy); // square metric
-      let a;
-      if (d <= 0.72) a = 1;
-      else if (d >= 0.98) a = 0;
-      else {
-        const t = (d - 0.72) / 0.26;
-        a = 1 - t * t * (3 - 2 * t);
-      }
+      const a = Math.max(0, 1 - d);
       const i = (y * size + x) * 4;
       data[i] = data[i + 1] = data[i + 2] = 255;
       data[i + 3] = Math.round(a * 255);
@@ -270,7 +260,7 @@ export function createProceduralTextures() {
     return tex;
   };
 
-  tips.round = mk(TIP_SIZE, (c, s) => radialTip(c, s, 0.0));
+  tips.round = mk(TIP_SIZE, (c, s) => radialTip(c, s));
   tips.soft = mk(TIP_SIZE, (c, s) => softAirbrushTip(c, s));
   tips.pencil = mk(TIP_SIZE, (c, s) => pencilTip(c, s, mulberry(4321)));
   tips.block = mk(TIP_SIZE, (c, s) => blockTip(c, s));

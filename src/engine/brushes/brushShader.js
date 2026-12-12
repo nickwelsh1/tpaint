@@ -66,7 +66,11 @@ out vec4 finalColor;
 
 void main(void) {
   float rawTip = texture(uTipTex, vTipUV).a;
-  float tip = smoothstep(0.0, max(0.04, 1.0 - uHardness * 0.96), rawTip);
+  // Shapes bake LINEAR falloff ramps, so this remap is exact: coverage is a
+  // solid core out to radius fraction uHardness with a smooth falloff from
+  // there to the rim. hardness=1 is solid ink all the way to the brush edge
+  // (the 0.005 floor only guards the degenerate smoothstep range).
+  float tip = smoothstep(0.0, max(0.005, 1.0 - uHardness), rawTip);
   float carve = 1.0;
   if (uUseGrain > 0.5) {
     float grain = texture(uGrainTex, vGrainUV).r;

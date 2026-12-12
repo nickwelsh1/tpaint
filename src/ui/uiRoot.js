@@ -41,7 +41,10 @@ export function createUiRoot(appRoot, ctx) {
       if (tool === 'alchemy') sheets.open('alchemy');
     },
     onOpenSheet: (id) => sheets.open(id),
-    onColorButton: () => sheets.open('color'),
+    onColorButton: (slot) => {
+      ctx.onColorButton?.(slot);
+      sheets.open('color');
+    },
   });
 
   const edgeSliders = createEdgeSliders({
@@ -103,9 +106,11 @@ export function createUiRoot(appRoot, ctx) {
     dock: 'left',
     build: (body) => {
       activeColorPicker = createColorPicker({
-        initial: ctx.getColor(),
+        initial: ctx.getPickerColor?.() ?? ctx.getColor(),
         swatches: ctx.getSwatches(),
         onColor: (hex) => ctx.onColor?.(hex),
+        slot: ctx.getColorSlot?.() || 'fg',
+        onSwap: () => ctx.onSwapColors?.(),
       });
       body.append(activeColorPicker.el);
     },

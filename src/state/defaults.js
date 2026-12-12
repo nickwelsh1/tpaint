@@ -39,12 +39,12 @@ export const DEFAULT_BRUSHES = [
     blendMode: 'normal',
   },
   {
-    id: 'rake', name: 'Fan Rake', icon: 'rake-brush', builtin: true,
-    tip: 'round', size: 14, opacity: 0.85, spacing: 0.14, hardness: 0.75,
-    pressureSize: 0.8, pressureOpacity: 0.5, smoothing: 0.2,
-    tiltElongation: 0.8, azimuthRotate: true,
-    grain: 'paper', grainDepth: 0.3, grainScale: 1.0,
-    jitterH: 0.01, jitterS: 0.05, jitterV: 0.12, bristles: 5, velocityFan: 1.0,
+    id: 'impasto', name: 'Impasto', icon: 'stack', builtin: true,
+    tip: 'block', size: 30, opacity: 1.0, spacing: 0.09, hardness: 0.85, squash: 0.35,
+    pressureSize: 0.7, pressureOpacity: 0.2, smoothing: 0.15,
+    tiltElongation: 1.2, azimuthRotate: true,
+    grain: 'impasto', grainDepth: 0.9, grainScale: 1.6,
+    jitterH: 0.01, jitterS: 0.04, jitterV: 0.08, bristles: 0, velocityFan: 0.4,
     blendMode: 'normal',
   },
   {
@@ -57,12 +57,12 @@ export const DEFAULT_BRUSHES = [
     blendMode: 'normal',
   },
   {
-    id: 'chalk', name: 'Chalk', icon: 'brush', builtin: true,
-    tip: 'spray', size: 28, opacity: 0.75, spacing: 0.12, hardness: 0.65,
-    pressureSize: 0.9, pressureOpacity: 0.5, smoothing: 0.3,
-    tiltElongation: 1.8, azimuthRotate: true,
-    grain: 'canvas', grainDepth: 0.85, grainScale: 1.0,
-    jitterH: 0.008, jitterS: 0.06, jitterV: 0.14, bristles: 0, velocityFan: 0.3,
+    id: 'watercolor', name: 'Watercolor', icon: 'drop', builtin: true,
+    tip: 'soft', size: 42, opacity: 0.16, spacing: 0.06, hardness: 0.0,
+    pressureSize: 0.55, pressureOpacity: 0.8, smoothing: 0.4,
+    tiltElongation: 0, azimuthRotate: false,
+    grain: 'paper', grainDepth: 0.5, grainScale: 0.8,
+    jitterH: 0, jitterS: 0.02, jitterV: 0.05, bristles: 0, velocityFan: 0,
     blendMode: 'normal',
   },
   {
@@ -83,7 +83,7 @@ export const DEFAULT_SWATCHES = [
 
 export const DEFAULT_COLOR = '#e63946';
 
-export const PINNED_DEFAULT = ['block-oil', 'pencil', 'chisel', 'ink', 'chalk', 'airbrush', 'rake', 'eraser-soft'];
+export const PINNED_DEFAULT = ['block-oil', 'pencil', 'chisel', 'ink', 'watercolor', 'airbrush', 'impasto', 'eraser-soft'];
 
 export const LAYOUT_PRESETS = [
   {

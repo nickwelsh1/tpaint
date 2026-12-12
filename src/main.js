@@ -134,6 +134,21 @@ async function boot() {
       maxBytes: undoMemoryBudgetBytes(navigator.deviceMemory),
     });
 
+    // New documents start paper-white, not transparent: painting apps are
+    // for painting ON something, and erasing still reveals transparency for
+    // those who want it. Written directly (no undo entry — it is the initial
+    // state, not a user action) and never marks the document as content.
+    {
+      const base = layerManager.layers[0];
+      if (base) {
+        const white = new Uint8Array(width * height * 4);
+        for (let i = 0; i < white.length; i += 4) {
+          white[i] = 255; white[i + 1] = 255; white[i + 2] = 255; white[i + 3] = 255;
+        }
+        undoManager.writeFullLayer(base, white);
+      }
+    }
+
     const selection = new SelectionManager({ renderer, width, height });
     bakePipeline.getSelectionTexture = () => selection.getMaskTexture();
 
@@ -203,6 +218,10 @@ async function boot() {
     };
 
     updateSelectionUiContext();
+    // Open sheets still render the PREVIOUS document's state — most visibly
+    // the layers panel kept the old artwork's rows after a document switch,
+    // looking exactly like "new images inherit the last image's layers".
+    ui?.sheets.refresh();
     return doc;
   }
 
@@ -508,6 +527,11 @@ async function boot() {
       doc.selection.selectWand(pixels, p.x, p.y, { tolerance: 32, contiguous: !evtCtx.shiftKey });
     } else if (tool === 'fill') {
       fillActiveLayer(layer, p);
+    } else if (tool === 'eyedropper') {
+      eyedropperAt(p);
+      // One-shot tool: return to the brush after picking so the next touch
+      // paints — the tool only exists because mouse/pen have no long-press.
+      setTool('brush');
     }
   }
 
@@ -577,14 +601,43 @@ async function boot() {
     flat.destroy(true);
     if (px[3] > 4) {
       const hex = `#${px[0].toString(16).padStart(2, '0')}${px[1].toString(16).padStart(2, '0')}${px[2].toString(16).padStart(2, '0')}`;
-      setColor(hex);
+      setColor(hex, { slot: 'fg' });
     }
   }
 
-  function setColor(hex, { syncPicker = true } = {}) {
-    store.patch('settings', { color: hex });
-    ui?.quickPill.setColor(hex);
+  // Foreground/background colour model (Photoshop-style): painting always
+  // uses the foreground; the background is a passive second working colour
+  // exchanged via swap (X key or the picker's swap button). The picker edits
+  // whichever slot its button half opened.
+  let colorEditSlot = 'fg';
+
+  function slotColor(slot) {
+    const s = store.get('settings');
+    return slot === 'bg' ? (s.colorBg || '#ffffff') : s.color;
+  }
+
+  function refreshSwatchButton() {
+    const s = store.get('settings');
+    ui?.quickPill.setSwatches(s.color, s.colorBg || '#ffffff');
+  }
+
+  function setColor(hex, { syncPicker = true, slot = null } = {}) {
+    const target = slot || colorEditSlot;
+    store.patch('settings', target === 'bg' ? { colorBg: hex } : { color: hex });
+    refreshSwatchButton();
     if (syncPicker) ui?.syncColor(hex);
+    jitterPreviewRender?.();
+    persistSettingsSoon();
+  }
+
+  function swapColors() {
+    const s = store.get('settings');
+    const fg = s.color;
+    store.patch('settings', { color: s.colorBg || '#ffffff', colorBg: fg });
+    refreshSwatchButton();
+    // The open picker edits whichever slot was chosen — after a swap its
+    // colour changed underneath it, so rebuild it against the new value.
+    if (ui?.sheets.isOpen('color')) ui.sheets.refresh('color');
     jitterPreviewRender?.();
     persistSettingsSoon();
   }
@@ -709,7 +762,7 @@ async function boot() {
         break;
       case 'color-saturation': {
         const hsv = hexToHsv(currentColor());
-        setColor(hsvToHex(hsv.h, value, hsv.v));
+        setColor(hsvToHex(hsv.h, value, hsv.v), { slot: 'fg' });
         break;
       }
       default: break;
@@ -740,6 +793,7 @@ async function boot() {
 
   const keys = new KeyboardShortcuts();
   keys.onTool = (tool) => setTool(tool);
+  keys.onSwapColors = () => swapColors();
   keys.onUndo = () => doc?.undoManager.undo();
   keys.onRedo = () => doc?.undoManager.redo();
   keys.onFit = () => camera.fitToScreen();
@@ -1302,6 +1356,10 @@ async function boot() {
     getSizeFraction: () => sizeToFraction(sliderSizePx),
     getOpacity: () => sliderOpacity,
     getColor: () => store.get('settings').color,
+    getPickerColor: () => slotColor(colorEditSlot),
+    getColorSlot: () => colorEditSlot,
+    onColorButton: (slot) => { colorEditSlot = slot === 'bg' ? 'bg' : 'fg'; },
+    onSwapColors: () => swapColors(),
     getSwatches: () => DEFAULT_SWATCHES,
     onColor: (hex) => setColor(hex, { syncPicker: false }),
     getJitter: () => {
@@ -1532,7 +1590,7 @@ async function boot() {
   const initialLayoutId = store.get('settings').layoutPresetId || pickDeviceDefaultLayout(window.innerWidth);
   settingsPanelCtx.applyLayout(initialLayoutId);
   setTool(doc.activeTool || 'brush');
-  ui.quickPill.setColor(currentColor());
+  refreshSwatchButton();
   ui.edgeSliders.sizeSlider.set(sizeToFraction(sliderSizePx));
   doc.gridOverlay.configure(store.get('grid'), doc.width, doc.height);
   updateTabletOverlays();
@@ -1605,7 +1663,11 @@ async function boot() {
       gl.readPixels(Math.floor(doc.width / 4), Math.floor(doc.height / 3), w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       let painted = 0;
-      for (let i = 3; i < buf.length; i += 4) if (buf[i] > 0) painted++;
+      // Layers start paper-white, so "painted" means non-white, not merely
+      // non-transparent: count pixels that differ from the white ground.
+      for (let i = 0; i < buf.length; i += 4) {
+        if (!(buf[i] === 255 && buf[i + 1] === 255 && buf[i + 2] === 255) && buf[i + 3] > 0) painted++;
+      }
       return painted;
     },
   };

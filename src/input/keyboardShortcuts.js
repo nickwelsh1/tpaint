@@ -101,6 +101,8 @@ export class KeyboardShortcuts {
       case 'KeyM': this.onTool?.('select-rect'); break;
       case 'KeyW': this.onTool?.('wand'); break;
       case 'KeyG': this.onTool?.('fill'); break;
+      case 'KeyI': this.onTool?.('eyedropper'); break;
+      case 'KeyX': this.onSwapColors?.(); break;
       case 'KeyA': this.onTool?.('alchemy'); break;
       case 'KeyF': this.onFit?.(); break;
       case 'KeyH': this.onFlipView?.(); break;

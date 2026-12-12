@@ -17,6 +17,7 @@ export const TP_ICONS = [
   ['keyboard', { name: 'keyboard' }],
   ['drag-handle', { name: 'dots-six-vertical' }],
   ['more', { name: 'dots-three' }],
+  ['swap', { name: 'swap' }],
   // --- document flow ---
   ['undo', { name: 'arrow-counter-clockwise' }],
   ['redo', { name: 'arrow-clockwise' }],
@@ -80,6 +81,8 @@ export const TP_ICONS = [
   ['pin-off', { name: 'push-pin-slash' }],
   ['chisel-brush', { custom: true }],
   ['rake-brush', { custom: true }],
+  ['drop', { name: 'drop' }],
+  ['stack', { name: 'stack' }],
   ['airbrush', { custom: true }],
   ['pencil', { name: 'pencil' }],
   ['ink-pen', { name: 'pen' }],

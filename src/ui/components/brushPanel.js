@@ -154,6 +154,22 @@ export function buildBrushPanel(body, ctx) {
     }));
   }
 
+  // Panel-scoped chip renderer: jitter sliders must repaint the preview
+  // live, not just colour picks and sheet rebuilds.
+  let renderJitterChips = null;
+
+  function brushSliderLive(label, key, min, max, step = 0.01) {
+    const brush = getActiveBrush();
+    return row(label, slider({
+      min, max, step,
+      value: brush[key] ?? min,
+      oninput: (v) => {
+        updateBrush({ [key]: v });
+        renderJitterChips?.();
+      },
+    }));
+  }
+
   function renderTip() {
     const brush = getActiveBrush();
     content.append(
@@ -172,7 +188,8 @@ export function buildBrushPanel(body, ctx) {
       brushSlider('Size', 'size', 1, maxBrushSize()),
       brushSlider('Opacity %', 'opacity', 0.05, 1, 0.01),
       brushSlider('Hardness', 'hardness', 0, 1, 0.01),
-      brushSlider('Spacing', 'spacing', 0.02, 0.6, 0.01),
+      brushSlider('Squash', 'squash', 0, 0.9, 0.01),
+      brushSlider('Spacing', 'spacing', 0.02, 3.0, 0.01),
       brushSlider('Smoothing', 'smoothing', 0, 0.9, 0.01),
     );
   }
@@ -214,6 +231,7 @@ export function buildBrushPanel(body, ctx) {
       }
     }
     render();
+    renderJitterChips = render;
     ctx.registerJitterPreview?.(render);
     return rowEl;
   }
@@ -235,9 +253,9 @@ export function buildBrushPanel(body, ctx) {
       brushSlider('Grain depth', 'grainDepth', 0, 1, 0.01),
       brushSlider('Grain scale', 'grainScale', 0.3, 3, 0.05),
       jitterPreviewRow(),
-      brushSlider('Hue jitter', 'jitterH', 0, 0.2, 0.005),
-      brushSlider('Sat jitter', 'jitterS', 0, 0.5, 0.01),
-      brushSlider('Val jitter', 'jitterV', 0, 0.5, 0.01),
+      brushSliderLive('Hue jitter', 'jitterH', 0, 0.2, 0.005),
+      brushSliderLive('Sat jitter', 'jitterS', 0, 0.5, 0.01),
+      brushSliderLive('Val jitter', 'jitterV', 0, 0.5, 0.01),
     );
   }
 

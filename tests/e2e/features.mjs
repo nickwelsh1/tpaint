@@ -524,8 +524,11 @@ test('tablet shortcut band taps and slider drags are consumed before painting', 
     const doc = tp.getDoc();
     const layer = doc.layerManager.activeLayer;
     const px = doc.undoManager.readFullLayer(layer);
+    // Layers start paper-white: "painted" means differs from the white ground.
     let painted = 0;
-    for (let i = 3; i < px.length; i += 4) if (px[i] > 0) painted++;
+    for (let i = 0; i < px.length; i += 4) {
+      if (!(px[i] === 255 && px[i + 1] === 255 && px[i + 2] === 255) && px[i + 3] > 0) painted++;
+    }
     return {
       painted,
       sizeText: document.querySelector('.tp-vslider.size .tp-vslider-val')?.textContent || '',

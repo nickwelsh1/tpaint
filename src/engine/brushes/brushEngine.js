@@ -154,6 +154,11 @@ export class BrushEngine {
       elongX = stretch;
       elongY = 1 / Math.sqrt(stretch); // preserve-ish area
     }
+    // Static squash: flatten the along-travel axis so round/block become
+    // flat nibs (chisel-like) whose orientation follows the stroke/azimuth.
+    if (brush.squash > 0) {
+      elongX *= Math.max(0.1, 1 - brush.squash);
+    }
     if (brush.azimuthRotate) {
       const az = p.azimuthAngle;
       if (az && isFinite(az) && (tiltMag > 0.02 || brush.tiltElongation > 0)) {
