@@ -117,7 +117,7 @@ export const DEFAULT_TABLET = {
   unit: 'mm', // display unit only; widthMm/heightMm are canonical storage
   rotationDeg: 0, // physical tablet rotation clockwise: 0 | 90 | 180 | 270
   screenDiagonalInches: 15.6,
-  mode: 'fit-inside', // fit-inside | fit-width | fit-height | exact-1to1
+  mode: 'subarea-fit', // subarea-fit | exact-1to1 | fit-inside | fit-width | fit-height
   alignX: 0.5,
   alignY: 0.5,
   showActiveArea: true,

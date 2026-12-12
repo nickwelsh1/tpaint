@@ -44,6 +44,54 @@ describe('tabletMapper', () => {
     expect(t.sx).toBeCloseTo(1, 6);
   });
 
+  it('subarea-fit is distortion-free and covers the whole screen', () => {
+    // Deco LW (254x152.4) vs portrait phone: tablet much wider than screen.
+    const cfg = { ...base, widthMm: 254, heightMm: 152.4, mode: 'subarea-fit' };
+    const t = computeTabletTransform(cfg);
+    const err = aspectError(t, cfg.screenW, cfg.screenH, cfg.widthMm, cfg.heightMm);
+    expect(Math.abs(err - 1)).toBeLessThan(0.001);
+    // Source rect must have the screen's aspect ratio (in mm) ...
+    const r = t.sourceRectMm;
+    const screenAspect = cfg.screenW / cfg.screenH;
+    expect(r.w / r.h).toBeCloseTo(screenAspect, 3);
+    // ... be the largest such rect inside the tablet (height-constrained here)
+    expect(r.h).toBeCloseTo(152.4, 3);
+    expect(r.w).toBeCloseTo(152.4 * screenAspect, 3);
+    // ... and centered by default alignment.
+    expect(r.x).toBeCloseTo((254 - r.w) / 2, 3);
+    expect(r.y).toBeCloseTo(0, 5);
+  });
+
+  it('subarea-fit positions the source rect by alignment', () => {
+    const cfg = { ...base, widthMm: 254, heightMm: 152.4, mode: 'subarea-fit', alignX: 1, alignY: 0.5 };
+    const t = computeTabletTransform(cfg);
+    const r = t.sourceRectMm;
+    expect(r.x).toBeCloseTo(254 - r.w, 3); // flush right
+  });
+
+  it('subarea-fit maps source-rect edges to screen edges', () => {
+    const cfg = { ...base, widthMm: 254, heightMm: 152.4, mode: 'subarea-fit' };
+    const t = computeTabletTransform(cfg);
+    const r = t.sourceRectMm;
+    // left edge of source rect -> x = 0; right edge -> x = 1 (normalized)
+    const left = mapNormalized(t, r.x / 254, 0.5);
+    const right = mapNormalized(t, (r.x + r.w) / 254, 0.5);
+    expect(left.x).toBeCloseTo(0, 4);
+    expect(right.x).toBeCloseTo(1, 4);
+    // vertical center stays vertical center
+    expect(left.y).toBeCloseTo(0.5, 4);
+  });
+
+  it('exact-1to1 source rect matches physical screen mm', () => {
+    const cfg = {
+      ...base, widthMm: 254, heightMm: 152.4, mode: 'exact-1to1',
+      screenWidthMm: 68.5, screenHeightMm: 145.2,
+    };
+    const t = computeTabletTransform(cfg);
+    expect(t.sourceRectMm.w).toBeCloseTo(68.5, 3);
+    expect(t.sourceRectMm.h).toBeCloseTo(145.2, 3);
+  });
+
   it('map/unmap round-trips', () => {
     const t = computeTabletTransform(base);
     const mapped = mapNormalized(t, 0.3, 0.7);
@@ -140,8 +188,8 @@ describe('tabletShortcuts', () => {
 });
 
 describe('tabletPresets', () => {
-  it('includes 12 balanced screenless presets with positive dimensions', () => {
-    expect(TABLET_PRESETS.length).toBe(12);
+  it('includes 16 balanced screenless presets with positive dimensions', () => {
+    expect(TABLET_PRESETS.length).toBe(16);
     expect(new Set(TABLET_PRESETS.map((p) => p.brand))).toEqual(new Set(['Wacom', 'Huion', 'XP-Pen']));
     for (const p of TABLET_PRESETS) {
       expect(p.widthMm).toBeGreaterThan(50);

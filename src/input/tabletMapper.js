@@ -90,7 +90,33 @@ export function computeTabletTransform(cfg) {
 
   let sx = 1;
   let sy = 1;
+  // Source rectangle in logical tablet millimetres: the physical tablet
+  // region that feeds the screen. Diagrams draw this as the phone's
+  // footprint on the tablet; leftover tablet edges become shortcut bands.
+  let sourceRect = { x: 0, y: 0, w: logicalSize.widthMm, h: logicalSize.heightMm };
+  const alignX = cfg.alignX ?? 0.5;
+  const alignY = cfg.alignY ?? 0.5;
   switch (cfg.mode) {
+    case 'subarea-fit': {
+      // XP-Pen driver style: the largest screen-aspect rectangle that fits
+      // inside the tablet maps to the whole screen. Zero distortion by
+      // construction; pen outside the rectangle leaves the screen.
+      let subW;
+      let subH;
+      if (rTab > rScreen) {
+        subH = logicalSize.heightMm;
+        subW = subH * rScreen;
+      } else {
+        subW = logicalSize.widthMm;
+        subH = subW / rScreen;
+      }
+      const x0 = alignX * (logicalSize.widthMm - subW);
+      const y0 = alignY * (logicalSize.heightMm - subH);
+      sourceRect = { x: x0, y: y0, w: subW, h: subH };
+      sx = logicalSize.widthMm / subW;
+      sy = logicalSize.heightMm / subH;
+      break;
+    }
     case 'fit-width':
       sx = 1;
       sy = rScreen / rTab;
@@ -105,6 +131,14 @@ export function computeTabletTransform(cfg) {
       if (!(wmm > 0) || !(hmm > 0)) return identityTransform();
       sx = logicalSize.widthMm / wmm;
       sy = logicalSize.heightMm / hmm;
+      // Physical paper-under-glass: the screen corresponds to a rectangle of
+      // exactly the screen's physical size on the tablet.
+      sourceRect = {
+        x: alignX * (logicalSize.widthMm - wmm),
+        y: alignY * (logicalSize.heightMm - hmm),
+        w: Math.min(wmm, logicalSize.widthMm),
+        h: Math.min(hmm, logicalSize.heightMm),
+      };
       break;
     }
     case 'fit-inside':
@@ -121,12 +155,13 @@ export function computeTabletTransform(cfg) {
   // Exact-1to1 or fit modes can produce scale > 1 (tablet smaller than the
   // screen area it must cover) — that's fine, it means only part of the
   // tablet's range is used.
-  const t = buildTransform(sx, sy, cfg.alignX ?? 0.5, cfg.alignY ?? 0.5);
+  const t = buildTransform(sx, sy, alignX, alignY);
   t.rotationDeg = logicalSize.rotationDeg;
   t.logicalWidthMm = logicalSize.widthMm;
   t.logicalHeightMm = logicalSize.heightMm;
   t.sourceWidthMm = widthMm;
   t.sourceHeightMm = heightMm;
+  t.sourceRectMm = sourceRect;
   return t;
 }
 
@@ -137,6 +172,7 @@ function identityTransform() {
   t.logicalHeightMm = 1;
   t.sourceWidthMm = 1;
   t.sourceHeightMm = 1;
+  t.sourceRectMm = { x: 0, y: 0, w: 1, h: 1 };
   return t;
 }
 

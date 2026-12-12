@@ -56,83 +56,132 @@ export function buildTabletPanel(body, ctx) {
   }
 
   function buildMiniMap(t, transform) {
+    // Tablet-centric physical diagram: the tablet in its current (rotated)
+    // orientation, dimensioned in millimetres, with the screen's source
+    // rectangle drawn inside it at true relative physical size. Leftover
+    // tablet edges are marked as shortcut band zones. This inverts the old
+    // input-space mini-map, which was meaningless whenever the tablet is
+    // much larger than the device screen.
     const svgNS = 'http://www.w3.org/2000/svg';
     const boxW = 280;
-    const boxH = 142;
-    const pad = 13;
+    const boxH = 168;
+    const padL = 14;
+    const padT = 20;
+    const padR = 30;
+    const padB = 26;
     const logicalW = Math.max(1, transform.logicalWidthMm || t.widthMm);
     const logicalH = Math.max(1, transform.logicalHeightMm || t.heightMm);
-    const scale = Math.min((boxW - pad * 2) / logicalW, (boxH - pad * 2 - 13) / logicalH);
+    const scale = Math.min((boxW - padL - padR) / logicalW, (boxH - padT - padB) / logicalH);
     const tw = logicalW * scale;
     const th = logicalH * scale;
-    const tx = (boxW - tw) / 2;
-    const ty = pad;
-    const region = visibleTabletRegion(transform);
+    const tx = padL + (boxW - padL - padR - tw) / 2;
+    const ty = padT + (boxH - padT - padB - th) / 2;
+    const src = transform.sourceRectMm || { x: 0, y: 0, w: logicalW, h: logicalH };
     const band = chooseShortcutBand({ ...t, shortcutsEnabled: true }, transform);
 
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${boxW} ${boxH}`);
     svg.setAttribute('class', 'tp-tablet-diagram');
 
-    const add = (tag, attrs) => {
+    const add = (tag, attrs, parent) => {
       const n = document.createElementNS(svgNS, tag);
       for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-      svg.appendChild(n);
+      (parent || svg).appendChild(n);
       return n;
     };
-    const rx = (u) => tx + u * tw;
-    const ry = (v) => ty + v * th;
-    const rw = (u0, u1) => Math.max(0, (u1 - u0) * tw);
-    const rh = (v0, v1) => Math.max(0, (v1 - v0) * th);
+    const mmX = (mm) => tx + mm * scale;
+    const mmY = (mm) => ty + mm * scale;
+    const font = 'system-ui, sans-serif';
 
+    // Tablet body.
     add('rect', {
       x: tx, y: ty, width: tw, height: th, rx: 5,
       fill: 'rgba(154,161,181,0.13)', stroke: 'rgba(255,255,255,0.34)', 'stroke-width': 1.2,
     });
 
-    add('rect', {
-      x: rx(region.u0), y: ry(region.v0), width: rw(region.u0, region.u1), height: rh(region.v0, region.v1), rx: 3,
-      fill: t.enabled ? 'rgba(91,140,255,0.27)' : 'rgba(255,255,255,0.06)',
-      stroke: t.enabled ? '#5b8cff' : '#9aa1b5', 'stroke-width': 1.3,
+    // Tablet dimension labels (physical mm, current orientation).
+    const wLabel = add('text', {
+      x: tx + tw / 2, y: ty - 7, 'text-anchor': 'middle',
+      fill: '#9aa1b5', 'font-size': '9.5', 'font-family': font,
     });
+    wLabel.textContent = `${Math.round(logicalW)} mm`;
+    const hLabel = add('text', {
+      x: tx + tw + 7, y: ty + th / 2, 'text-anchor': 'middle',
+      fill: '#9aa1b5', 'font-size': '9.5', 'font-family': font,
+      transform: `rotate(90 ${tx + tw + 7} ${ty + th / 2})`,
+    });
+    hLabel.textContent = `${Math.round(logicalH)} mm`;
 
+    // Shortcut band (leftover physical edge), drawn under the screen rect.
     if (band) {
+      const bx = mmX(band.u0 * logicalW);
+      const by = mmY(band.v0 * logicalH);
+      const bw = (band.u1 - band.u0) * logicalW * scale;
+      const bh = (band.v1 - band.v0) * logicalH * scale;
       add('rect', {
-        x: rx(band.u0), y: ry(band.v0), width: rw(band.u0, band.u1), height: rh(band.v0, band.v1), rx: 2,
-        fill: t.shortcutsEnabled ? 'rgba(255,176,66,0.32)' : 'rgba(255,176,66,0.13)',
-        stroke: t.shortcutsEnabled ? '#ffb042' : 'rgba(255,176,66,0.45)', 'stroke-width': 1.2,
+        x: bx, y: by, width: bw, height: bh, rx: 2,
+        fill: t.shortcutsEnabled ? 'rgba(255,176,66,0.30)' : 'rgba(255,176,66,0.12)',
+        stroke: t.shortcutsEnabled ? '#ffb042' : 'rgba(255,176,66,0.45)', 'stroke-width': 1.1,
       });
       for (let zone = 0; zone < 3; zone++) {
         const a = zone / 3;
         const b = (zone + 1) / 3;
         if (band.longAxis === 'v') {
-          const y0 = ry(band.v0 + (band.v1 - band.v0) * a);
-          const y1 = ry(band.v0 + (band.v1 - band.v0) * b);
-          if (zone > 0) add('line', { x1: rx(band.u0), y1: y0, x2: rx(band.u1), y2: y0, stroke: 'rgba(255,176,66,0.8)', 'stroke-width': 1 });
-          const label = add('text', {
-            x: rx((band.u0 + band.u1) / 2), y: (y0 + y1) / 2 + 3, 'text-anchor': 'middle',
-            fill: '#ffd39a', 'font-size': '8', 'font-family': 'system-ui, sans-serif',
-          });
-          label.textContent = ['S', 'M', 'E'][zone];
+          const y0 = by + bh * a;
+          const y1 = by + bh * b;
+          if (zone > 0) add('line', { x1: bx, y1: y0, x2: bx + bw, y2: y0, stroke: 'rgba(255,176,66,0.8)', 'stroke-width': 1 });
+          if (bw > 8 && bh / 3 > 8) {
+            const label = add('text', {
+              x: bx + bw / 2, y: (y0 + y1) / 2 + 3, 'text-anchor': 'middle',
+              fill: '#ffd39a', 'font-size': '8', 'font-family': font,
+            });
+            label.textContent = ['S', 'M', 'E'][zone];
+          }
         } else {
-          const x0 = rx(band.u0 + (band.u1 - band.u0) * a);
-          const x1 = rx(band.u0 + (band.u1 - band.u0) * b);
-          if (zone > 0) add('line', { x1: x0, y1: ry(band.v0), x2: x0, y2: ry(band.v1), stroke: 'rgba(255,176,66,0.8)', 'stroke-width': 1 });
-          const label = add('text', {
-            x: (x0 + x1) / 2, y: ry((band.v0 + band.v1) / 2) + 3, 'text-anchor': 'middle',
-            fill: '#ffd39a', 'font-size': '8', 'font-family': 'system-ui, sans-serif',
-          });
-          label.textContent = ['S', 'M', 'E'][zone];
+          const x0 = bx + bw * a;
+          const x1 = bx + bw * b;
+          if (zone > 0) add('line', { x1: x0, y1: by, x2: x0, y2: by + bh, stroke: 'rgba(255,176,66,0.8)', 'stroke-width': 1 });
+          if (bw / 3 > 8 && bh > 8) {
+            const label = add('text', {
+              x: (x0 + x1) / 2, y: by + bh / 2 + 3, 'text-anchor': 'middle',
+              fill: '#ffd39a', 'font-size': '8', 'font-family': font,
+            });
+            label.textContent = ['S', 'M', 'E'][zone];
+          }
         }
       }
     }
 
-    const label = add('text', {
-      x: boxW / 2, y: boxH - 4, 'text-anchor': 'middle',
-      fill: '#9aa1b5', 'font-size': '9.5', 'font-family': 'system-ui, sans-serif',
+    // Screen source rectangle: the physical tablet region that feeds the
+    // device screen, at true relative scale.
+    const sx0 = mmX(src.x);
+    const sy0 = mmY(src.y);
+    const sw = src.w * scale;
+    const sh = src.h * scale;
+    add('rect', {
+      x: sx0, y: sy0, width: sw, height: sh, rx: 2,
+      fill: t.enabled ? 'rgba(91,140,255,0.27)' : 'rgba(255,255,255,0.06)',
+      stroke: t.enabled ? '#5b8cff' : '#9aa1b5', 'stroke-width': 1.3,
     });
-    const spare = band ? ` · spare ${band.side} band ${Math.round(band.widthMm)}×${Math.round(band.heightMm)} mm${t.shortcutsEnabled ? '' : ' (off)'}` : '';
-    label.textContent = `tablet ${Math.round(logicalW)}×${Math.round(logicalH)} mm logical · blue maps to screen${spare}`;
+    const sLabel = add('text', {
+      x: sx0 + sw / 2, y: sy0 + sh / 2 - 2, 'text-anchor': 'middle',
+      fill: '#bcd2ff', 'font-size': '9', 'font-family': font,
+    });
+    sLabel.textContent = 'screen';
+    const sDims = add('text', {
+      x: sx0 + sw / 2, y: sy0 + sh / 2 + 8, 'text-anchor': 'middle',
+      fill: '#8fb2f5', 'font-size': '8.5', 'font-family': font,
+    });
+    sDims.textContent = `${Math.round(src.w)}×${Math.round(src.h)} mm`;
+
+    // Caption: orientation, screen coverage, spare bands.
+    const caption = add('text', {
+      x: boxW / 2, y: boxH - 5, 'text-anchor': 'middle',
+      fill: '#9aa1b5', 'font-size': '9.5', 'font-family': font,
+    });
+    const rot = t.rotationDeg ? ` · rotated ${t.rotationDeg}°` : '';
+    const spare = band ? ` · spare ${band.side} band ${Math.round(band.widthMm)}×${Math.round(band.heightMm)} mm${t.shortcutsEnabled ? '' : ' (off)'}` : ' · no spare band ≥ 10 mm';
+    caption.textContent = `tablet ${Math.round(logicalW)}×${Math.round(logicalH)} mm${rot} · blue = screen area${spare}`;
     return svg;
   }
 
@@ -172,13 +221,16 @@ export function buildTabletPanel(body, ctx) {
     const bands = computeShortcutBands(transform);
     const band = chooseShortcutBand({ ...t, shortcutsEnabled: true }, transform);
     const unit = t.unit === 'in' ? 'in' : 'mm';
-    const presetMatch = TABLET_PRESETS.find((p) => (
-      Math.abs(p.widthMm - t.widthMm) < 0.15 && Math.abs(p.heightMm - t.heightMm) < 0.15
-    ));
+    const dimsMatch = (p) => Math.abs(p.widthMm - t.widthMm) < 0.15 && Math.abs(p.heightMm - t.heightMm) < 0.15;
+    // Prefer the preset the user actually selected — several models share
+    // identical active areas (e.g. Deco L and Deco LW Gen 2 are both
+    // 254×152.4) and a dimension scan would mislabel the user's device.
+    const presetMatch = TABLET_PRESETS.find((p) => p.id === t.presetId && dimsMatch(p))
+      || TABLET_PRESETS.find(dimsMatch);
     const presetValue = presetMatch ? presetMatch.id : 'custom';
 
     const infoCard = el('div', { class: 'tp-tablet-info' }, [
-      el('div', { text: `Screen: ${screenW} × ${screenH} px (${dpr.toFixed(1)}× DPR, ${(screenW / screenH).toFixed(2)}:1)` }),
+      el('div', { text: `Screen: ${screenW} × ${screenH} css px (${dpr.toFixed(1)}× DPR) = ${Math.round(screenW * dpr)} × ${Math.round(screenH * dpr)} physical px` }),
       el('div', { text: `Est. screen physical: ${Math.round(mm.widthMm)} × ${Math.round(mm.heightMm)} mm` }),
       el('div', { text: `Tablet: ${formatTabletDimension(t.widthMm, unit)} × ${formatTabletDimension(t.heightMm, unit)} ${unit}${t.rotationDeg ? `, rotated ${t.rotationDeg}°` : ''}` }),
       el('div', { text: `Mapped area: ${Math.round(area.w)} × ${Math.round(area.h)} px at (${Math.round(area.x)}, ${Math.round(area.y)})` }),
@@ -245,10 +297,11 @@ export function buildTabletPanel(body, ctx) {
       })),
       el('div', { class: 'tp-section-label', text: 'Force proportions' }),
       row('Fit mode', makeSelect([
-        ['fit-inside', 'Fit Inside (letterbox)'],
-        ['fit-width', 'Fit Width'],
-        ['fit-height', 'Fit Height'],
+        ['subarea-fit', 'Proportional area (recommended)'],
         ['exact-1to1', 'Exact 1:1 mm scale'],
+        ['fit-inside', 'Fit Inside (legacy letterbox)'],
+        ['fit-width', 'Fit Width (legacy)'],
+        ['fit-height', 'Fit Height (legacy)'],
       ], t.mode, (v) => update({ mode: v }))),
       row('Screen diag. (in)', numInput({
         min: 3, max: 64, step: 0.1, value: t.screenDiagonalInches,

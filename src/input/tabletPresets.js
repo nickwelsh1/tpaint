@@ -20,6 +20,10 @@ export const TABLET_PRESETS = [
   { id: 'xppen-deco-mini7w', brand: 'XP-Pen', model: 'Deco mini7W', sku: 'mini7W', widthMm: 177.8, heightMm: 111.1 },
   { id: 'xppen-deco-01-v3', brand: 'XP-Pen', model: 'Deco 01 V3', sku: 'Deco 01 V3', widthMm: 254, heightMm: 158.75 },
   { id: 'xppen-deco-l', brand: 'XP-Pen', model: 'Deco L', sku: 'Deco L', widthMm: 254, heightMm: 152.4 },
+  { id: 'xppen-deco-lw-gen2', brand: 'XP-Pen', model: 'Deco LW (Gen 2)', sku: 'IT1060B', widthMm: 254, heightMm: 152.4 },
+  { id: 'xppen-deco-pro-mw-gen2', brand: 'XP-Pen', model: 'Deco Pro MW (Gen 2)', sku: 'MT0962B', widthMm: 228.6, heightMm: 152.4 },
+  { id: 'xppen-deco-pro-lw-gen2', brand: 'XP-Pen', model: 'Deco Pro LW (Gen 2)', sku: 'MT1172B', widthMm: 279.4, heightMm: 177.8 },
+  { id: 'xppen-deco-pro-xlw-gen2', brand: 'XP-Pen', model: 'Deco Pro XLW (Gen 2)', sku: 'MT1592B', widthMm: 381, heightMm: 228.6 },
 ];
 
 export function mmToInches(mm) {

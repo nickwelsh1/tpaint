@@ -912,9 +912,20 @@ async function boot() {
   function updateTabletOverlays() {
     const t = store.get('tablet');
     if (!ui) return;
-    const area = stylusRouter.getActiveArea();
+    let area = stylusRouter.getActiveArea();
+    if (area) {
+      // When the mapping covers (or overflows) the whole screen — the normal
+      // case for subarea-fit and exact-1to1 — a dashed "active area" rect is
+      // meaningless: everywhere is active. Only show the guide when it marks
+      // a strict sub-region of the screen (legacy letterbox modes).
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const coversX = area.x <= 1 && area.x + area.w >= vw - 1;
+      const coversY = area.y <= 1 && area.y + area.h >= vh - 1;
+      if (coversX && coversY) area = null;
+    }
     ui.setGuideRect(t.enabled && t.showActiveArea ? area : null);
-    ui.setActiveArea(t.enabled && t.constrainUi ? area : null);
+    ui.setActiveArea(t.enabled && t.constrainUi ? stylusRouter.getActiveArea() : null);
   }
 
   // ---------------- persistence ----------------

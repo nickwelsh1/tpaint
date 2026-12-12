@@ -573,7 +573,7 @@ test('tablet panel exposes presets, unit conversion, rotation, and shortcut conf
       widthMmAfter,
     };
   });
-  if (result.presetCount !== 13) throw new Error(`expected custom + 12 tablet presets: ${JSON.stringify(result)}`);
+  if (result.presetCount !== 17) throw new Error(`expected custom + 16 tablet presets: ${JSON.stringify(result)}`);
   if (!result.hasMiniMap || !result.hasUnits || !result.hasRotation || !result.hasShortcutControls) {
     throw new Error(`tablet panel incomplete: ${JSON.stringify(result)}`);
   }
