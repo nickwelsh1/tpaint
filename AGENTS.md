@@ -59,6 +59,12 @@ Tiered approach — follow strictly:
 - Layer thumbnails and navigator previews must use `textureToScaledCanvas` / `compositeFlatScaledCanvas` so only 44×44 or ≤112px targets are read back. Never call full-resolution `textureToCanvas` in the post-stroke thumbnail path.
 - WebGL context loss is non-recoverable for GPU-only RenderTexture contents even though Pixi reinitializes the GL context. Input/render/persistence encode paths pause on `tpaint:context-lost`; after `webglcontextrestored`, recovery must reload persisted pixels through `openArtwork()` rather than trying to reuse the old textures.
 
+## Persistence invariants (data-loss class, do not regress)
+- Every encode/read path in `src/storage/persistence.js` and the `persistence.encodeLayer`/`encodeThumb`/`getDirtyLayers` wiring in `src/main.js` MUST guard on artwork id (`if (!doc || id !== artworkId) return null`): queued saves can flush after a document switch and would otherwise encode the wrong document over good blobs.
+- `openArtwork` MUST `await persistence.flushNow()` before switching documents (pending saves encode the in-memory doc).
+- `openArtwork` with the SAME id is a no-op (`memory is authoritative`), EXCEPT the context-loss recovery path which passes `forceReload: true` because in-memory textures are precisely what's corrupt there.
+- Regression coverage: `gallery fast-reopen of current artwork never erases pixels` in tests/e2e/features.mjs.
+
 ## Known gaps / follow-ups
 - Bundle audit: unreachable Pixi `browserAll`/`webworkerAll` environment chunks are now stubbed out by `build/vite-plugin-pixi-webgl-only.js`. Remaining lazy chunks are fflate (`browser-*.js`, artpack import/export) and ag-psd (`index-*.js`, PSD export). Production startup was network-audited on 2026-12-11: only the entry JS chunk loads before interaction, so do not treat those lazy chunks as startup cost.
 - Undo entries for pixel patches pass through unswapped by design (undo writes beforePixels, redo writes afterPixels) — verified byte-exact by e2e.

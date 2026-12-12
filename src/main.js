@@ -835,22 +835,25 @@ async function boot() {
   const persistence = new Persistence();
   persistence.encodeLayer = async (id, layerIdOrLayer) => {
     if (contextIsLost || renderer.gl.isContextLost?.()) return null;
-    if (!doc) return null;
+    // Encode jobs are keyed by artwork but pixels come from the live doc —
+    // refuse cross-artwork writes by construction (see flushNow call sites).
+    if (!doc || id !== artworkId) return null;
     const layer = typeof layerIdOrLayer === 'object' ? layerIdOrLayer : doc.layerManager.getLayer(layerIdOrLayer);
     if (!layer) return null;
     const bytes = await encodeLayerPng(renderer, layer.texture, doc.width, doc.height);
     return new Blob([bytes], { type: 'image/png' });
   };
-  persistence.getDirtyLayers = () => {
-    if (!doc) return [];
+  persistence.getDirtyLayers = (id) => {
+    if (!doc || id !== artworkId) return [];
     return doc.layerManager.layers.filter((l) => l.dirtySinceSave);
   };
   persistence.markLayerClean = (id, layerId) => {
     const layer = doc?.layerManager.getLayer(layerId);
     if (layer) layer.dirtySinceSave = false;
   };
-  persistence.encodeThumb = async () => {
+  persistence.encodeThumb = async (id) => {
     if (!doc || contextIsLost || renderer.gl.isContextLost?.()) return null;
+    if (id && id !== artworkId) return null; // same cross-artwork guard as layers
     return exportThumbnail(renderer, doc.layerManager, doc.width, doc.height);
   };
   persistence.getArtworkMeta = (id) => {
@@ -876,7 +879,17 @@ async function boot() {
   let docName = 'Untitled';
   let docCreatedAt = null;
 
-  async function openArtwork(id) {
+  async function openArtwork(id, { forceReload = false } = {}) {
+    // Pending saves encode the CURRENT document, so they must land before
+    // any switch — otherwise a flush firing mid-restore writes blank or
+    // wrong-document pixels over good blobs (the gallery-reopen data loss).
+    await persistence.flushNow();
+    // Reopening the artwork already in memory is a no-op: memory state is
+    // authoritative and strictly newer than anything on disk. Reloading
+    // would replace correct pixels with whatever was last flushed.
+    // forceReload bypasses this for the context-loss recovery path, where
+    // in-memory textures are corrupt precisely BECAUSE they are in memory.
+    if (!forceReload && doc && id === artworkId) return true;
     const record = await persistence.loadArtwork(id);
     if (!record) return false;
     // switching away from a pristine boot fallback? discard it silently
@@ -940,6 +953,7 @@ async function boot() {
   }
 
   async function createArtwork({ width, height, name }) {
+    await persistence.flushNow();
     await discardIfPristine();
     docHasContent = false;
     artworkId = `art-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -1430,7 +1444,7 @@ async function boot() {
         let restoreError = null;
         if (artworkId) {
           try {
-            restoredDoc = await openArtwork(artworkId);
+            restoredDoc = await openArtwork(artworkId, { forceReload: true });
           } catch (err) {
             restoreError = err;
           }

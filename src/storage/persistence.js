@@ -92,6 +92,27 @@ export class Persistence {
     idle(() => this._flush());
   }
 
+  /**
+   * Force all queued saves to settle and wait for any in-flight flush.
+   * MUST be awaited before switching documents: flush jobs are keyed by
+   * artwork id but encode whatever document is current at flush time, so a
+   * flush firing mid-switch writes the wrong pixels to the wrong artwork.
+   */
+  async flushNow() {
+    for (;;) {
+      if (this._running) {
+        // Either actively flushing or an idle-scheduled flush is pending;
+        // both settle by waiting. Idle callbacks use a setTimeout fallback,
+        // so a plain timer is guaranteed to interleave correctly here.
+        await new Promise((r) => setTimeout(r, 25));
+        continue;
+      }
+      if (!this._queue.size) return;
+      this._running = true;
+      await this._flush();
+    }
+  }
+
   async _flush() {
     const jobs = [...this._queue.entries()];
     this._queue.clear();

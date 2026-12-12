@@ -723,4 +723,49 @@ test('webgl context loss pauses input and restores the last autosave', async ({ 
   expect(fatal).toEqual([]);
 });
 
+
+test('gallery fast-reopen of current artwork never erases pixels (race regression)', async ({ page, errors }) => {
+  await waitReady(page);
+  // close the boot gallery
+  await page.evaluate(() => document.querySelector('.tp-gallery.open')?.classList.remove('open'));
+  // paint a stroke
+  await page.evaluate(() => new Promise((res) => {
+    const canvas = document.querySelector('canvas');
+    const r = canvas.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const opts = { bubbles: true, pointerType: 'mouse', button: 0, pressure: 0.5, isPrimary: true, pointerId: 1 };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...opts, clientX: cx - 100, clientY: cy }));
+    canvas.dispatchEvent(new PointerEvent('pointermove', { ...opts, clientX: cx + 100, clientY: cy, buttons: 1 }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, clientX: cx + 100, clientY: cy }));
+    setTimeout(res, 250);
+  }));
+  const painted = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  expect(painted).toBeGreaterThan(100);
+  // Flush once so the artwork EXISTS in the gallery index, then paint a
+  // second stroke so a fresh autosave is still pending at click time —
+  // the exact user-reported race, but deterministic.
+  await page.evaluate(() => window.__tpaint.saveNow());
+  await page.waitForTimeout(500);
+  await page.evaluate(() => new Promise((res) => {
+    const canvas = document.querySelector('canvas');
+    const r = canvas.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2 - 80;
+    const opts = { bubbles: true, pointerType: 'mouse', button: 0, pressure: 0.5, isPrimary: true, pointerId: 1 };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...opts, clientX: cx - 100, clientY: cy }));
+    canvas.dispatchEvent(new PointerEvent('pointermove', { ...opts, clientX: cx + 100, clientY: cy, buttons: 1 }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...opts, clientX: cx + 100, clientY: cy }));
+    setTimeout(res, 250);
+  }));
+  const paintedMore = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  expect(paintedMore).toBeGreaterThan(painted);
+  await page.evaluate(() => { document.querySelector('.tp-btn--gallery')?.click(); });
+  await page.waitForTimeout(500);
+  const cardCount = await page.evaluate(() => document.querySelectorAll('.tp-gallery [role="button"]').length);
+  expect(cardCount).toBeGreaterThanOrEqual(1);
+  await page.evaluate(() => { document.querySelectorAll('.tp-gallery [role="button"]')[0]?.click(); });
+  await page.waitForTimeout(700);
+  const after = await page.evaluate(() => window.__tpaint.probePaintedPixels());
+  expect(after).toBeGreaterThanOrEqual(paintedMore);
+});
+
 run();
