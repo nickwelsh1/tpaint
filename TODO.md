@@ -6,7 +6,7 @@ Comprehensive audit of tpaint against standard desktop & mobile painting workflo
 
 ## Execution Plan (agreed 2026-12-11)
 
-Batches run in dependency order; each is independently shippable and verified (unit + e2e + build) before the next. **Batches 1–2 COMPLETE 2026-12-11** (52 unit + 23 e2e green, build green) — review before starting batch 3.
+Batches run in dependency order; each is independently shippable and verified (unit + e2e + build) before the next. **Batches 1–2 COMPLETE 2026-12-11**; partial later-batch progress 2026-12-12: flood fill (batch 4), mobile sheet resize/scrollable quickpill (batch 6) done. Batch 3 (paint correctness) NOT started. Test state 2026-12-12: 66 unit + 21 features e2e + 11 gestures e2e green, build green.
 
 1. **Input & gestures** — tap-gesture state machine (2/3-finger undo/redo), button-only Zen, pinch/eyedropper stroke-cancel, palm rejection, right-click guard, space-pan, wheel zoom. First because everything else is validated through input.
 2. **Render wiring & undo integrity** — undo/redo/layer re-render + autosave, undo crash fixes, slider/reorder undo flooding, layer-list reversal, listener leaks, marquee reset. Must precede paint work — brush fixes can't be verified while undo/render is unreliable.
@@ -65,7 +65,7 @@ These are active bugs that break basic painting, trap users, lose work, or crash
   - Only `strokeEnd` and `fillActiveLayer` call `persistence.scheduleSave(...)`. Undoing strokes or adding/deleting/reordering/merging/toggling layers is silently lost on page reload.
   - **Fix:** Schedule persistence saves on undo/redo and on all `LayerManager` structural/property mutations.
 
-- [ ] **Mobile users get trapped in active selections (no Deselect button in Phone Thumb Mode)** (`src/state/defaults.js:93`, `src/ui/components/quickPill.js:44`)
+- [x] **Mobile users get trapped in active selections (no Deselect button in Phone Thumb Mode)** — FIXED 2026-12-12: selectionGridBar auto-appears as a contextual bar whenever a selection is active or a selection tool is selected, independent of layout visibility (`src/ui/uiRoot.js:217-229`, `src/main.js:825`)
   - `QuickPill` exposes `select-rect`, but `selectionGridBar` (which holds Deselect, Invert, Lasso, Magic Wand) is hidden by default in `phone-thumb` layout. Once a phone user draws a selection, there is no visible way to clear it or switch selection tools.
   - **Fix:** Automatically show a compact contextual selection action bar (Deselect, Invert, Clear, Fill, Rect/Lasso/Wand switcher) whenever a selection is active or a selection tool is selected.
 
@@ -84,7 +84,7 @@ Core painting/editing behavior that does not match how artists expect tools to w
   - Per-stamp alpha multiplied by `sliderOpacity` accumulating in `wetTexture` stays as-is (Heavypaint-style flow). Remaining polish only:
   - [ ] Clarify semantics in UI: rename the edge slider label/help text (or brush panel docs) so users understand opacity builds up within a stroke rather than capping it.
 
-- [ ] **Fill tool is a full-canvas flat fill, not a Paint Bucket (flood fill)** (`src/main.js:432-454`)
+- [x] **Fill tool is a full-canvas flat fill, not a Paint Bucket (flood fill)** — FIXED 2026-12-12 (`967f7f2`): true scanline flood fill grown from the tap point, strokes act as walls, flows through wet pipeline so selection + alpha lock still constrain it; undo patch clipped to filled bounding box (`src/main.js:547`)
   - Tapping the canvas with the Fill (`G`) tool fills the entire canvas (or active selection) regardless of existing linework/colors, even though `floodFill()` already exists in `src/engine/selection/magicWand.js`.
   - **Expected:** Tapping an enclosed region with Fill should flood-fill contiguous matching pixels (with tolerance and optional gap/reference handling) within any active selection, while respecting Alpha Lock. (Keep a separate "Fill Layer" action in Layers panel if desired.)
 
@@ -139,12 +139,12 @@ Core painting/editing behavior that does not match how artists expect tools to w
 
 Ergonomics, touch interaction, and responsive layout issues on phones and tablets.
 
-- [ ] **Top bar and QuickPill overlap/overflow on narrow phones (< 400px)** (`src/ui/styles/layout.css:155-201`, `src/ui/styles/components.css:11-36`)
+- [~] **Top bar and QuickPill overlap/overflow on narrow phones (< 400px)** — PARTIAL 2026-12-12: QuickPill now scrolls horizontally when overflowing (`overflow-x: auto` + `touch-action: pan-x`, click suppression via native scroll behavior). TopPill/TopRight overlap and selectionGridBar collision still open. (`src/ui/styles/layout.css`)
   - `TopPill` (6 buttons = ~270px) + `TopRight` (2 buttons = ~94px) + insets = ~384px, causing overlap on 360px–390px phones (Galaxy S, iPhone SE/mini). `QuickPill` (8 buttons = ~358px) touches screen edges at `scaleFactor: 1.0` and overflows at `> 1.0`.
   - Enabling `selectionGridBar` (~400px centered at `top: 10px`) collides with both `TopPill` and `TopRight` on all screens under ~1150px wide.
   - **Fix:** Use responsive button sizing / tighter gaps on `< 480px`, move `selectionGridBar` below the top bar (`top: calc(62px + var(--sat))`) or into a contextual bottom strip, and ensure `pinnedStrip` never collides with vertical edge sliders.
 
-- [ ] **Mobile bottom sheets are too short (`35dvh`) and grip swipe-to-close is broken** (`src/ui/styles/components.css:128`, `src/ui/components/sheetManager.js:34-38`)
+- [x] **Mobile bottom sheets are too short (`35dvh`) and grip swipe-to-close is broken** — FIXED 2026-12-12: grip drag resizes live with 35/88dvh detents and drag-down dismiss (expanded height remembered per sheet), inflated grip hit target; picking surfaces narrowed with dead scroll space at the sides so sheet bodies scroll on mobile (`src/ui/components/sheetManager.js`, `src/ui/components/colorPicker.js`, `src/ui/styles/components.css`)
   - On phones, `35dvh` leaves only ~180px of scrollable body; the Color Picker SV box (`aspect-ratio: 1.35`) overflows it, and `touch-action: none` on `.tp-svbox` blocks scrolling the sheet to reach swatches.
   - `sheetManager.js` checks `if (dy > 60)` on `makeDraggable`'s *per-frame* delta instead of cumulative drag distance, so normal downward drags never close the sheet.
   - **Fix:** Increase mobile sheet `max-height` to `50dvh`–`55dvh` (or compact the SV box aspect ratio on small screens), and track cumulative `totalDy` in `sheetManager.js` (with live translateY feedback and snap-back/close on release).
